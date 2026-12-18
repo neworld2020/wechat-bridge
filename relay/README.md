@@ -1,6 +1,6 @@
 # WANDS Relay
 
-实验室部署一份 Relay，每位受邀成员在自己的设备上运行 Bridge。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。技能实现和文件读写留在个人设备。
+实验室部署一份 Relay，每位受邀成员在自己的设备上运行 Bridge。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。接入后可以直接留言，技能目录默认空白。技能实现和本地后续动作留在个人设备。
 
 ## 在本机启动
 
@@ -25,8 +25,8 @@
      "port": 17327,
      "dbPath": "relay.sqlite",
      "members": [
-       {"id":"lin","name":"小林","aliases":["Xiao Lin"],"groups":["location"],"tokenHash":"替换为小林的摘要"},
-       {"id":"song","name":"小宋","groups":["location"],"tokenHash":"替换为小宋的摘要"}
+       {"id":"lin","name":"小林","aliases":["Xiao Lin"],"groups":["team"],"tokenHash":"替换为小林的摘要"},
+       {"id":"song","name":"小宋","groups":["team"],"tokenHash":"替换为小宋的摘要"}
      ]
    }
    ```
@@ -58,7 +58,7 @@
 | `GET /v1/members` | 返回 `{members:[{id,name,aliases}]}` |
 | `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope}]}` 完整替换本人目录，空数组撤销全部 |
 | `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,owner}]}` |
-| `GET /v1/audience?scope=group%3Alocation` | 预览共享对象，返回 `{members:[成员ID,...]}`，排除本人。可查自己的组、all 或 off，不改变发布范围 |
+| `GET /v1/audience?scope=group%3Ateam` | 预览共享对象，返回 `{members:[成员ID,...]}`，排除本人。可查自己的组、all 或 off，不改变发布范围 |
 | `POST /v1/inboxes/:id/requests` | 向另一位成员提交 `{skill,text,args?,allowContact?,expiresAt?}`，返回 201 和委托当前状态 |
 | `GET /v1/requests` | 返回本人参与的 `{requests:[...]}`，按创建时间倒序 |
 | `GET /v1/requests/:id` | 返回单条完整委托，仅参与双方可查看 |
@@ -67,7 +67,9 @@
 
 每次 POST 必须带 `Idempotency-Key`，长度 1 到 180 个可见 ASCII 字符，不含空格。每项新操作使用新的随机键，网络重试复用原键和相同内容。服务按身份去重，忽略对象键顺序。相同提交返回原委托的最新状态，复用键发送不同操作会返回 409。成功状态、事件和去重记录在同一事务中写入。
 
-技能范围 `all` 面向全体受邀成员，`group:location` 要求双方都属于 location 组，`off` 不保存到目录。未发布或无权自动调用的技能仍可提交申请。Relay 在读取时向接收方附加 `authorized` 和 `fromGroups`，接收方还需复核本机规则。自动回复结果提交时，Relay 会在事务内重新校验发布范围。
+发送普通留言时，工作端使用 `skill: "message"` 和 `allowContact: true`。留言由接收人决定如何回复，不依赖技能目录。技能目录只保存已发布的技能标识、描述和范围。Relay 不加载任何人的 SKILL 或代码。
+
+技能范围 `all` 面向全体受邀成员，`group:team` 要求双方都属于 team 组，`off` 不保存到目录。未发布或无权自动调用的技能仍可提交申请。Relay 在读取时向接收方附加 `authorized` 和 `fromGroups`，接收方还需复核本机规则。自动回复结果提交时，Relay 会在事务内重新校验发布范围。
 
 ## 委托状态机
 
@@ -92,6 +94,6 @@
 
 设备从 `after=0` 开始，按序拉取事件，获取每项委托最新版本。完成本机持久化后再保存游标。重复事件可按委托 ID 和版本识别。序号全局递增，其他成员的事件会造成正常跳号。若游标超过服务端最高序号，例如恢复了较早的备份，返回 `{events:[],reset:true}`，客户端从 0 重新同步。投递记录不代表对方已读。
 
-SQLite 可读取委托和回复正文，建议使用独立私有目录。默认保留历史。可在顶层配置 `"retentionDays": 7` 等正整数，在委托结束指定天数后的下一次访问清空正文、参数和结果，保留状态、参与者、技能 ID、事件和去重记录。已清理的委托标记 `redacted:true`，不得据此补写内容。该选项只处理 Relay 当前数据库的逻辑记录，设备本地副本、数据库日志和备份需单独管理。
+SQLite 可读取委托和回复正文，建议使用独立私有目录。默认保留历史。可在顶层配置 `"retentionDays": 7` 等正整数，在委托结束指定天数后的下一次访问清空正文、参数和结果，保留状态、参与者、技能 ID、事件和去重记录。已清理的委托标记 `redacted:true`，不能触发新的本地后续动作。该选项只处理 Relay 当前数据库的逻辑记录，设备本地副本、数据库日志和备份需单独管理。
 
 在仓库根目录运行 `node --test test/relay.test.mjs` 可用临时 SQLite 和本机随机端口验证协议。测试使用虚构身份和模拟 WANDS 验证服务。

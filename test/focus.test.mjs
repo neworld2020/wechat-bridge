@@ -383,7 +383,7 @@ test('only an accepted, single-item private detail may explicitly renew focus', 
       detail: (job) =>
         job.text === '他要什么'
           ? {
-              text: '阿林想查看指标，是否允许给他一次？',
+              text: '阿林想获取这条查询结果，要发给他一次吗？',
               refocus: true,
               delivered: () => {
                 received++
@@ -409,8 +409,8 @@ test('owner can privately inspect a real collaboration prompt then approve only 
     state: 'new',
     kind: 'decision',
     name: '阿林',
-    title: '实验进度',
-    r: { skill: 'experiment.status', args: { runId: 'sample' }, text: '写周报要用', history: [] },
+    title: '测试查询',
+    r: { skill: 'test.echo', args: { value: 'sample' }, text: '请返回这段内容', history: [] },
   }
   const mutations = []
   const collaboration = conversation({
@@ -436,7 +436,7 @@ test('owner can privately inspect a real collaboration prompt then approve only 
   assert.equal(item.state, 'presented')
   assert.equal(h.messages.length, 2)
   await h.send('阿林要看什么')
-  assert.match(h.messages.at(-1), /写周报/)
+  assert.match(h.messages.at(-1), /请返回这段内容/)
   assert.deepEqual(mutations, [])
   await h.send('那就给他这一次')
   assert.deepEqual(mutations, [{ id: item.id, version: 3, action: 'allow' }])

@@ -117,7 +117,7 @@ const login = new Login((a) => {
 function status() {
   return {
     version,
-    release: '0.13.0',
+    release: '0.13.1',
     collaboration: agentService
       ? agentService.forWeChat(account)
         ? 'bound'
@@ -300,7 +300,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.13', origin)
+  console.log('WANDS Bridge v0.13.1', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

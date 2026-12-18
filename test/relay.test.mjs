@@ -13,20 +13,20 @@ const members = [
     name: '小林',
     token: 'lin-device',
     aliases: ['Xiao Lin'],
-    groups: ['location', 'writing'],
+    groups: ['alpha', 'beta'],
   },
   {
     id: 'song',
     name: '小宋',
     tokenHash: createHash('sha256').update('song-device').digest('hex'),
-    groups: ['location'],
+    groups: ['alpha'],
   },
   { id: 'chen', name: '小陈', token: 'chen-device' },
 ]
 const sample = {
-  skill: 'experiment.p90',
-  text: '请给我误差统计',
-  args: { runId: '632' },
+  skill: 'test.echo',
+  text: '请返回测试内容',
+  args: { value: 'initial' },
   allowContact: true,
 }
 const inbox = 'inboxes/song/requests'
@@ -85,7 +85,7 @@ async function fixture(t, options = {}) {
   }
 }
 
-test('Relay identifies invited members, hides secrets and filters publication by caller group', async (t) => {
+test('Relay identifies invited members, hides secrets and filters skills by caller group', async (t) => {
   const h = await fixture(t)
   await h.get('', 'members', 401)
   await h.get('guest', 'requests', 401)
@@ -93,17 +93,17 @@ test('Relay identifies invited members, hides secrets and filters publication by
   assert.equal(list.members.length, 3)
   assert.deepEqual(list.members[0], { id: 'lin', name: '小林', aliases: ['Xiao Lin'] })
   assert.doesNotMatch(JSON.stringify(list), /token|groups|device/i)
-  assert.deepEqual(await h.get('song', 'me'), { id: 'song', name: '小宋', groups: ['location'] })
-  const open = { id: 'paper', description: '论文', scope: 'all' }
-  const team = { id: sample.skill, description: '实验', scope: 'group:location' }
+  assert.deepEqual(await h.get('song', 'me'), { id: 'song', name: '小宋', groups: ['alpha'] })
+  const open = { id: 'test.open', description: '公开测试', scope: 'all' }
+  const team = { id: sample.skill, description: '测试', scope: 'group:alpha' }
   const hidden = { id: 'private', description: '隐藏', scope: 'off' }
   await h.publish('song', [open, team, hidden])
   await h.publish('song', [open, open], 400)
-  await h.publish('song', [{ ...team, scope: 'group:writing' }], 400)
+  await h.publish('song', [{ ...team, scope: 'group:beta' }], 400)
   await h.publish('song', [{ ...team, path: '/private' }], 400)
   assert.deepEqual(
     (await h.get('lin', 'capabilities')).skills.map((s) => s.id),
-    ['paper', sample.skill],
+    ['test.open', sample.skill],
   )
   assert.deepEqual((await h.get('chen', 'capabilities')).skills, [{ ...open, owner: 'song' }])
   const job = await h.create('group')
@@ -111,7 +111,7 @@ test('Relay identifies invited members, hides secrets and filters publication by
   assert.equal(job.fromGroups, undefined)
   const incoming = await h.get('song', 'requests/' + job.id)
   assert.equal(incoming.authorized, true)
-  assert.deepEqual(incoming.fromGroups, ['location', 'writing'])
+  assert.deepEqual(incoming.fromGroups, ['alpha', 'beta'])
   await h.publish('song', [])
   assert.equal((await h.get('song', 'requests/' + job.id)).authorized, false)
   await h.publish('song', [team])
@@ -120,14 +120,14 @@ test('Relay identifies invited members, hides secrets and filters publication by
   assert.equal(statSync(h.dbPath).mode & 0o777, 0o600)
 })
 
-test('Relay previews a publication audience without exposing other groups or changing grants', async (t) => {
+test('Relay previews a skill audience without exposing other groups or changing grants', async (t) => {
   const h = await fixture(t)
   assert.deepEqual(await h.get('song', 'audience?scope=all'), { members: ['lin', 'chen'] })
   assert.deepEqual(await h.get('song', 'audience?scope=off'), { members: [] })
-  assert.deepEqual(await h.get('song', 'audience?scope=group%3Alocation'), { members: ['lin'] })
-  assert.deepEqual(await h.get('lin', 'audience?scope=group%3Awriting'), { members: [] })
-  await h.get('song', 'audience?scope=group%3Awriting', 403)
-  await h.get('chen', 'audience?scope=group%3Alocation', 403)
+  assert.deepEqual(await h.get('song', 'audience?scope=group%3Aalpha'), { members: ['lin'] })
+  assert.deepEqual(await h.get('lin', 'audience?scope=group%3Abeta'), { members: [] })
+  await h.get('song', 'audience?scope=group%3Abeta', 403)
+  await h.get('chen', 'audience?scope=group%3Aalpha', 403)
   await h.get('song', 'audience', 400)
   await h.get('song', 'audience?scope=all&scope=off', 400)
   await h.get('', 'audience?scope=all', 401)
@@ -236,23 +236,23 @@ test('Relay checks both actors and exact version on questions, corrections and f
     h.post(who, update(id), { action, version, text: '内容', ...extra }, status)
   await post('lin', 'complete', 1, {}, 403)
   await post('song', 'cancel', 1, {}, 403)
-  await post('song', 'hold', 1, { args: { runId: 'unrequested' } }, 400)
+  await post('song', 'hold', 1, { args: { value: 'unrequested' } }, 400)
   await post('song', 'hold', 1)
   await post('song', 'hold', 2, {}, 409)
   assert.equal((await post('song', 'ask', 2)).status, 'waiting_sender')
   await post('song', 'complete', 3, {}, 409)
   await post('lin', 'reply', 2, {}, 409)
-  const reply = await post('lin', 'reply', 3, { args: { runId: 'xyz', version: 'v1' } })
+  const reply = await post('lin', 'reply', 3, { args: { value: 'updated', tag: 'extra' } })
   assert.equal(reply.status, 'submitted')
-  assert.deepEqual(reply.args, { runId: 'xyz', version: 'v1' })
+  assert.deepEqual(reply.args, { value: 'updated', tag: 'extra' })
   await post('song', 'hold', 4)
-  const result = await post('song', 'complete', 5, { data: { p90: 1.76, unit: 'm' } })
+  const result = await post('song', 'complete', 5, { data: { echo: 'updated' } })
   assert.equal(result.status, 'completed')
   assert.deepEqual(
     result.history.map((h) => h.action),
     ['submit', 'hold', 'ask', 'reply', 'hold', 'complete'],
   )
-  assert.equal((await h.get('lin', 'requests/' + id)).history.at(-1).data.p90, 1.76)
+  assert.equal((await h.get('lin', 'requests/' + id)).history.at(-1).data.echo, 'updated')
   await post('lin', 'cancel', 6, {}, 409)
   await post('song', 'complete', 6, {}, 409)
 })
@@ -261,7 +261,7 @@ test('Relay blocks manual escalation for a quiet request, allows requester clari
   const h = await fixture(t)
   const { id } = await h.create('quiet', { ...sample, allowContact: false })
   await h.post('song', update(id), { action: 'hold', version: 1 }, 403)
-  await h.post('song', update(id), { action: 'ask', version: 1, text: '哪次？' })
+  await h.post('song', update(id), { action: 'ask', version: 1, text: '要查看哪条？' })
   const cancelled = await h.post('lin', update(id), { action: 'cancel', version: 2 })
   assert.equal(cancelled.status, 'cancelled')
   await h.post('song', update(id), { action: 'complete', version: 3, text: 'late' }, 409)
@@ -285,7 +285,7 @@ test('Relay expiry takes precedence over stale completion, survives restart and 
 
 test('Relay rechecks concurrent revocation before publishing an automatic answer', async (t) => {
   const h = await fixture(t)
-  const skill = { id: sample.skill, description: '实验', scope: 'all' }
+  const skill = { id: sample.skill, description: '测试', scope: 'all' }
   await h.publish('song', [skill])
   const { id } = await h.create('revoked')
   assert.equal((await h.get('song', 'requests/' + id)).authorized, true)
@@ -331,10 +331,10 @@ test('Relay optional retention expires bodies only, preserving deduplication and
   const closed = await h.create('close')
   const active = await h.create('pending')
   await h.post('song', update(closed.id), { version: 1, action: 'hold' })
-  const reply = { version: 2, action: 'complete', text: 'answer', data: { p90: 1.25 } }
+  const reply = { version: 2, action: 'complete', text: 'answer', data: { echo: 'sensitive' } }
   await h.post('song', update(closed.id), reply, 200, 'receipt')
   h.advance(86400000 - 1)
-  assert.equal((await h.get('lin', 'requests/' + closed.id)).history.at(-1).data.p90, 1.25)
+  assert.equal((await h.get('lin', 'requests/' + closed.id)).history.at(-1).data.echo, 'sensitive')
   h.advance(1)
   await h.start()
   assert.equal((await h.get('lin', 'requests/' + active.id)).text, sample.text)
@@ -345,7 +345,7 @@ test('Relay optional retention expires bodies only, preserving deduplication and
   assert.equal(after.id, closed.id)
   assert.equal(after.text, '')
   assert.deepEqual(after.args, {})
-  assert.doesNotMatch(JSON.stringify(after), /误差统计|answer|runId|1\.25/)
+  assert.doesNotMatch(JSON.stringify(after), /测试内容|answer|initial|sensitive/)
   assert.equal((await h.post('song', update(closed.id), reply, 200, 'receipt')).redacted, true)
   assert.equal((await h.get('song', 'device/events')).events.length, 4)
   assert.equal((await h.get('song', 'requests')).requests.length, 2)

@@ -37,15 +37,9 @@ const tool = {
       skill: str('目录技能 ID，留言用 message'),
       text: str('明确指定的对外正文'),
       allowContact: { type: 'boolean', description: '允许打扰本人，默认 false' },
-      args: { type: 'object', description: '仅传必要查询参数。实验用 runId、version' },
+      args: { type: 'object', description: '按对方公布的技能说明提供必要参数，留言使用空对象。' },
       origin: str('留在本机的任务提示'),
       expiresAt: { type: 'integer', description: '期限，Unix 毫秒' },
-      continue: {
-        type: 'object',
-        properties: { file: str('本机已授权的 Markdown 草稿相对文件名') },
-        required: ['file'],
-        additionalProperties: false,
-      },
       id: str('委托 ID'),
       version: { type: 'integer', description: '当前委托版本' },
       action: { type: 'string', enum: ['allow', 'ask', 'decline', 'complete', 'reply', 'cancel'] },
@@ -118,14 +112,14 @@ for await (const line of lines) {
         ? params.protocolVersion
         : versions[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'wands-bridge', version: '0.13.0' },
+      serverInfo: { name: 'wands-bridge', version: '0.13.1' },
     })
   } else if (method === 'ping') ok({})
   else if (!ready) fail(-32002, 'Not initialized')
   else if (method === 'tools/list') ok({ tools: [tool, lookup] })
   else if (method === 'tools/call') {
     const allowed = params?.name === tool.name ? verbs : params?.name === lookup.name ? queries : []
-    if (!allowed.includes(params?.arguments?.op)) {
+    if (!allowed.includes(params?.arguments?.op) || Object.hasOwn(params.arguments, 'continue')) {
       fail(-32602, 'Unknown tool or operation')
       continue
     }

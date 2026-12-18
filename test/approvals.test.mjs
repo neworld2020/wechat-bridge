@@ -719,9 +719,9 @@ test('a native WANDS approval shows concrete recipient, fields and contact scope
   const cmd = {
     op: 'request',
     to: 'song',
-    skill: 'experiment.status',
-    args: { runId: '6-332-main', version: 'v1' },
-    text: '查询进度。',
+    skill: 'test.echo',
+    args: { value: 'sample-input' },
+    text: '请返回这段内容。',
     allowContact: false,
   }
   const { result } = await begin({
@@ -737,7 +737,8 @@ test('a native WANDS approval shows concrete recipient, fields and contact scope
   })
   assert.match(previews[0].answer, /发起协作委托/)
   assert.match(previews[0].answer, /接收成员 song/)
-  assert.match(previews[0].answer, /6-332-main/)
+  assert.match(previews[0].answer, /技能 test\.echo/)
+  assert.match(previews[0].answer, /sample-input/)
   assert.match(previews[0].answer, /不打扰本人/)
   push('同意')
   assert.equal((await result).action, 'accept')

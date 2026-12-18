@@ -275,15 +275,15 @@ test('an explicitly paired CLI identity only accepts its exact WeChat session', 
 test('two real command-line clients complete an owner decision, recover a killed worker and keep the receipt', async (t) => {
   const [lin, song] = await setup(t)
   await lin.configure()
-  await song.configure({ experimentsFile: join(project, 'examples/runs.json') })
+  await song.configure()
   const stop = await lin.worker()
   await song.service()
+  assert.deepEqual((await song.cli({ op: 'skills' })).skills, [])
   const cmd = {
     op: 'request',
     to: 'song',
-    text: '请查定位误差 P90',
-    skill: 'experiment.p90',
-    args: { runId: '6-332-main', version: 'v1' },
+    text: '请确认收到了这条消息。',
+    skill: 'test.unregistered',
     key: 'test-request-123',
     allowContact: true,
   }
@@ -296,14 +296,13 @@ test('two real command-line clients complete an owner decision, recover a killed
   assert.equal(notice.id, created.id)
   assert.equal(notice.kind, 'decision')
   assert.deepEqual(await stop('SIGKILL'), [null, 'SIGKILL'])
-  const approved = await song.cli({
-    op: 'respond',
-    id: notice.id,
-    version: notice.version,
-    action: 'allow',
-  })
-  assert.equal(approved.status, 'completed')
-  assert.equal(approved.history.at(-1).data.p90, 1.76)
+  const response = { op: 'respond', id: notice.id, version: notice.version }
+  // A missing handler must never run, even with one-time approval. An owner
+  // can still answer the original request with an explicit text response.
+  await song.run(client, { ...response, action: 'allow' }, [], 1)
+  const answered = await song.cli({ ...response, action: 'complete', text: '已收到。' })
+  assert.equal(answered.status, 'completed')
+  assert.equal(answered.history.at(-1).text, '已收到。')
   const restart = await lin.worker()
   await lin.cli({ op: 'sync' })
   const [result] = await lin.cli({ op: 'notices' })
@@ -312,6 +311,7 @@ test('two real command-line clients complete an owner decision, recover a killed
   const replay = await lin.cli(cmd)
   assert.equal(replay.id, created.id)
   assert.equal(replay.status, 'completed')
+  assert.equal(replay.history.at(-1).text, '已收到。')
   assert.equal(replay.history.filter((h) => h.action === 'complete').length, 1)
   assert.equal((await lin.cli({ op: 'list', direction: 'out' })).length, 1)
   await lin.cli({ op: 'seen', id: result.id, version: result.version })
@@ -375,6 +375,7 @@ test('MCP negotiates over open stdio and uses the same local inbox as the CLI', 
   assert.equal(registered.inputSchema.type, 'object')
   assert(registered.inputSchema.required.includes('op'))
   assert(registered.inputSchema.properties.op.enum.includes('request'))
+  assert.equal(Object.hasOwn(registered.inputSchema.properties, 'continue'), false)
   const offline = await exchange(tool(1, { op: 'status' }), 1)
   assert.equal(offline.isError, true)
   assert.match(offline.content[0].text, /尚未接通/)
@@ -442,6 +443,7 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
     tool(undefined, command),
     ...invalidIds.map((id) => tool(id, command)),
     tool('wrong-tool', command, 'other_tool'),
+    tool('local-plan', { ...command, continue: {} }),
     tool('read-only', command, 'wands_lookup'),
     tool('lookup', { op: 'status' }, 'wands_lookup'),
     tool('wrong-op', { ...command, op: 'unsupported' }),
@@ -453,7 +455,7 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
     .split('\n')
     .map((line) => JSON.parse(line))
   const byId = new Map(messages.map((msg) => [msg.id, msg]))
-  assert.equal(messages.length, 10 + invalidIds.length)
+  assert.equal(messages.length, 11 + invalidIds.length)
   assert.equal(byId.get('early').error.code, -32002)
   assert.deepEqual(byId.get('ping').result, {})
   const invalid = messages.filter((msg) => msg.id === null)
@@ -461,6 +463,7 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
   assert.equal(invalid.filter((msg) => msg.error.code === -32600).length, invalidIds.length)
   assert.equal(byId.get('unknown').error.code, -32601)
   assert.equal(byId.get('wrong-tool').error.code, -32602)
+  assert.equal(byId.get('local-plan').error.code, -32602)
   assert.equal(byId.get('wrong-op').error.code, -32602)
   assert.equal(byId.get('read-only').error.code, -32602)
   assert.equal(JSON.parse(byId.get('lookup').result.content[0].text).member, 'song')

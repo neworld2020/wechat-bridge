@@ -59,6 +59,9 @@
           <button id="backupSettings" hidden>
             <i data-icon="bell"></i>备用通知<span id="backupStatus"></span>
           </button>
+          <button id="wandsSettings" aria-haspopup="dialog" hidden>
+            <i data-icon="members"></i>WANDS 协作<span id="wandsStatus"></span>
+          </button>
           <button id="pair" class="bare"><i data-icon="scan"></i><span>重新配对</span></button>
         </div>
         <p class="hint">
@@ -67,6 +70,49 @@
         </p>
       </aside>
     </main>
+    <dialog id="wandsDialog" aria-labelledby="wandsTitle" aria-describedby="wandsIntro">
+      <button class="close bare" id="wandsClose" aria-label="关闭">
+        <i data-icon="close"></i>
+      </button>
+      <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
+      <h2 id="wandsTitle">WANDS 协作 <small id="wandsPhase"></small></h2>
+      <p id="wandsIntro"></p>
+      <form id="wandsForm" method="post" autocomplete="off" hidden>
+        <label for="wandsEmail">WANDS 邮箱</label>
+        <input
+          id="wandsEmail"
+          type="email"
+          autocomplete="off"
+          autocapitalize="none"
+          spellcheck="false"
+          maxlength="254"
+          required
+        />
+        <label for="wandsPassword">密码</label>
+        <input id="wandsPassword" type="password" autocomplete="off" required />
+        <label class="bodyOption" id="wandsBindOption" hidden>
+          <input type="checkbox" id="wandsBindWeChat" />
+          <span
+            ><span id="wandsBinding"></span
+            ><small>绑定后，可在微信里让工作 Agent 处理协作请求。</small></span
+          >
+        </label>
+      </form>
+      <div id="wandsAccount" hidden>
+        <strong id="wandsName"></strong>
+        <div id="wandsWeChat"></div>
+      </div>
+      <p id="wandsExitNote" class="note" hidden>
+        退出只会断开本机协作，微信收件不受影响。如需撤销已发布的技能，请先告诉工作 Agent。
+      </p>
+      <div id="wandsFeedback" role="status"></div>
+      <div class="backupActions">
+        <button id="wandsLogout" class="bare" hidden>退出本机协作</button>
+        <button id="wandsBind" class="primary" hidden>绑定当前微信</button>
+        <button id="wandsLogin" form="wandsForm" class="primary" hidden>登录</button>
+        <button id="wandsDone" class="primary" hidden>完成</button>
+      </div>
+    </dialog>
     <dialog id="backup" aria-labelledby="backupTitle">
       <button class="close bare" id="backupClose" aria-label="关闭">
         <i data-icon="close"></i>

@@ -648,10 +648,12 @@ form {
 .answerHead > strong {
   flex-shrink: 0;
 }
+#wandsStatus,
 #backupStatus {
   font-size: 12px;
   color: var(--muted);
 }
+#wandsStatus.enabled,
 #backupStatus.enabled,
 .barkResult.accepted {
   color: var(--jade);
@@ -661,21 +663,27 @@ form {
   color: var(--muted);
   margin-top: 8px;
 }
+#wandsStatus.failed,
+#wandsFeedback.failed,
+#wandsLogout,
 #backupFeedback.failed,
 .barkResult.rejected,
 .barkResult.unknown,
 #disableBark {
   color: #a53b27;
 }
+#wandsDialog,
 #backup {
   text-align: left;
   width: min(464px, 94%);
 }
+#wandsDialog h2,
 #backup h2 {
   display: flex;
   align-items: center;
   gap: 10px;
 }
+#wandsDialog h2 small,
 #backup h2 small {
   padding: 3px 9px;
   color: var(--jade);
@@ -684,11 +692,33 @@ form {
   border-radius: 20px;
   background: var(--pale);
 }
+#wandsPhase:not(.enabled) {
+  background: var(--paper);
+  color: var(--muted);
+}
+#wandsForm,
 #backupForm {
   margin: 0;
 }
+#wandsForm label,
 #backupForm label {
   font-weight: 550;
+}
+#wandsForm input:not([type='checkbox']) {
+  width: 100%;
+  margin: 8px 0 16px;
+  text-align: left;
+}
+#wandsAccount {
+  background: var(--paper);
+  padding: 14px 16px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+#wandsWeChat {
+  color: var(--muted);
+  font-size: 13px;
 }
 .keyLine,
 .backupActions,
@@ -730,6 +760,7 @@ form {
   display: block;
   margin-top: 5px;
 }
+#wandsBindWeChat,
 #includeBody {
   width: 16px;
   height: 16px;
@@ -738,11 +769,13 @@ form {
   margin: 2px 0 0;
   cursor: pointer;
 }
+#wandsFeedback,
 #backupFeedback {
   font-size: 13px;
   color: var(--jade);
   line-height: 1.6;
 }
+#wandsFeedback:not(:empty),
 #backupFeedback:not(:empty) {
   margin-top: 14px;
 }
@@ -756,9 +789,11 @@ form {
   padding-inline: 4px;
 }
 @media (max-width: 480px) {
+  #wandsDialog,
   #backup {
     padding: 24px 18px;
   }
+  #wandsDialog .close,
   #backup .close {
     right: 12px;
     top: 19px;
@@ -770,6 +805,7 @@ form {
     padding: 10px;
     font-size: 13px;
   }
+  #wandsSettings i,
   #backupSettings i {
     display: none;
   }

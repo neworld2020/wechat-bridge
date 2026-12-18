@@ -1,4 +1,5 @@
-import { startAgentService } from './lib/agent-service.mjs'
+import { wandsSettings } from './lib/wands-settings.mjs'
+import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
 import { barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
@@ -35,10 +36,8 @@ const changed = () => {
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
 // This listener continues to receive work even when WeChat is stopped.
-const agentService = await startAgentService(root, () => account).catch(() => {
-  console.error('协作服务未启动，请检查本机配置或套接字。')
-  return null
-})
+const collaboration = wandsSettings({ dir: root, account: () => account, changed })
+await collaboration.initialize()
 function stop() {
   controller?.abort()
   state.phase = 'paused'
@@ -53,7 +52,7 @@ function start() {
   const sig = controller.signal
   const download = worker(db, sig, changed)
   fallback = fallbackWorker(db, account, sig, changed)
-  const focus = createFocus(db, account, sig, agentService?.forWeChat(account))
+  const focus = createFocus(db, account, sig, collaboration.service?.forWeChat(account))
   const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
   catchup = catchupWorker(db, account, sig, changed, fallback.settled, undefined, focus)
   const dispatch = dispatcher(
@@ -117,9 +116,10 @@ const login = new Login((a) => {
 function status() {
   return {
     version,
-    release: '0.14.0',
-    collaboration: agentService
-      ? agentService.forWeChat(account)
+    release: '0.15.0',
+    wands: collaboration.view(),
+    collaboration: collaboration.service
+      ? collaboration.service.forWeChat(account)
         ? 'bound'
         : 'standalone'
       : 'inactive',
@@ -217,12 +217,61 @@ async function route(req, res) {
   if (get && m) return media(res, req, m)
   if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-bridge'] !== '1')
     return res.writeHead(403).end()
-  let raw = ''
+  const chunks = []
+  let size = 0
   for await (const chunk of req) {
-    raw += chunk
-    if (raw.length > 2048) return res.writeHead(413).end()
+    size += chunk.length
+    if (size > 8192) return res.writeHead(413).end()
+    chunks.push(chunk)
   }
-  const args = JSON.parse(raw || '{}')
+  let args
+  try {
+    args = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')
+  } catch {
+    return res.writeHead(400).end()
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return res.writeHead(400).end()
+  if (collaboration.busy) return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
+  const wandsAction = /^\/api\/wands\/(login|bind|logout)$/.exec(path)?.[1]
+  if (wandsAction) {
+    const ready = () => args.revision === settingsRevision && login.view.phase === 'idle'
+    if (!ready()) return json({ ok: false, error: '连接或设置已变更，请完成配对或重新打开窗口。' })
+    let swapped = false,
+      resume = false
+    try {
+      await collaboration.update(wandsAction, args, () => {
+        if (!ready()) throw new ClientError('配对或设置已变化，请重新打开窗口。')
+        // Rewire the focus router only between WeChat jobs. A running native
+        // approval or delivery must never be interrupted by a settings change.
+        if (
+          db?.sql
+            .prepare(
+              `SELECT 1 FROM codex_jobs LEFT JOIN replies USING(id)
+        WHERE status='running' OR delivery='sending' LIMIT 1`,
+            )
+            .get()
+        )
+          throw new ClientError('微信任务正在处理中，请等当前回复完成后再连接。')
+        swapped = true
+        resume = Boolean(
+          account && controller && !controller.signal.aborted && state.phase !== 'expired',
+        )
+        if (resume) controller.abort()
+      })
+      settingsRevision = randomBytes(12).toString('hex')
+      return json({ ok: true, revision: settingsRevision })
+    } catch (e) {
+      return json({
+        ok: false,
+        error: e instanceof ClientError ? e.message : '无法更新 WANDS 登录。',
+      })
+    } finally {
+      if (swapped) {
+        if (resume) start()
+        else changed()
+      }
+    }
+  }
   if (['/api/bark', '/api/bark/test', '/api/pair'].includes(path)) {
     const pairing = path === '/api/pair'
     const testing = path === '/api/bark/test'
@@ -300,7 +349,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.14.0', origin)
+  console.log('WANDS Bridge v0.15.0', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')
@@ -311,6 +360,6 @@ for (const signal of ['SIGTERM', 'SIGINT'])
     login.cancel()
     db?.sql.close()
     server.close()
-    await agentService?.close()
+    await collaboration.close()
     process.exit(0)
   })

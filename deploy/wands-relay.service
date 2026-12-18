@@ -1,0 +1,32 @@
+[Unit]
+Description=WANDS Bridge private collaboration relay
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=wands-relay
+StateDirectoryMode=0700
+WorkingDirectory=/opt/wands-relay/current
+ExecStart=/usr/bin/node /opt/wands-relay/current/relay/server.mjs /etc/wands-relay/config.json
+Environment=NODE_ENV=production
+UMask=0077
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

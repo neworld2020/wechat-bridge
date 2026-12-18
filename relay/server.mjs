@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { identities } from './auth.mjs'
@@ -98,9 +98,13 @@ export function createRelay(options) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       try {
-        const member = await authenticate(req.headers.authorization)
+        check(req.headers.authorization, 'unauthorized', 401)
         const url = new URL(req.url, 'http://localhost')
-        const body = ['POST', 'PUT'].includes(req.method) ? await readBody(req) : undefined
+        const mutating = ['POST', 'PUT'].includes(req.method)
+        const body = mutating ? await readBody(req) : undefined
+        // Authorize after reading the body so a slow transfer cannot hold
+        // an old membership snapshot across a revocation.
+        const member = await authenticate(req.headers.authorization, mutating)
         const data = dispatch(store, member, req.method, url, req.headers['idempotency-key'], body)
         res.statusCode =
           req.method === 'POST' && url.pathname.startsWith('/v1/inboxes/') ? 201 : 200
@@ -134,7 +138,12 @@ function run(path) {
   server.listen(port, host, () => console.log('WANDS Relay', host, server.address().port))
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close())
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// systemd starts the entry point via a symlink to the current release.
+if (
+  process.argv[1] &&
+  existsSync(process.argv[1]) &&
+  import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+) {
   try {
     run(process.argv[2])
   } catch (error) {

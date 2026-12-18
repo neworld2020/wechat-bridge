@@ -15,6 +15,8 @@ const paths = {
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
   scan: 'M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M3 12h18',
   bell: 'M6 9a6 6 0 1 1 12 0v4l2 4H4l2-4zM10 20a2.5 2.5 0 0 0 4 0',
+  members:
+    'M15 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4a3.5 3.5 0 0 1 0 6.5M17 14a4 4 0 0 1 5 4v2',
   close: 'M5 5l14 14M5 19L19 5',
   pause: 'M8 5v14m8-14v14',
   play: 'M6 4l13 8-13 8z',
@@ -256,7 +258,13 @@ function updateAnswer(card, job) {
     failed: '创建失败',
     unknown: '结果未知',
   }
-  const scope = { publication: '同意持续共享', once: '仅这一步', turn: '仅当前轮次', session: '本次会话', rule: '同意保存规则' }
+  const scope = {
+    publication: '同意持续共享',
+    once: '仅这一步',
+    turn: '仅当前轮次',
+    session: '本次会话',
+    rule: '同意保存规则',
+  }
   const describe = (event) => {
     const text = label[event.state] || event.state
     if (event.grantType) return text + ' · ' + scope[event.grantType]
@@ -431,6 +439,7 @@ function pairing(s) {
     return
   }
   if ($('backup').open) $('backup').close()
+  if (wandsDialog.open) wandsDialog.close()
   if (!$('pairing').open) $('pairing').showModal()
   $('pairTitle').textContent = {
     qr: '连接微信',
@@ -492,6 +501,7 @@ function update() {
   $('toggle').onclick = () => act(pause ? 'pause' : 'resume')
   showError(state.error)
   pairing(state.login)
+  updateWands()
 }
 async function sync() {
   const current = ++requestId
@@ -508,7 +518,15 @@ async function sync() {
     state = s
     update()
     if (fresh) render()
-    if (location.search === '?settings=bark' && s.login.phase === 'idle') {
+    if (
+      (location.hash === '#wands' || location.search === '?settings=wands') &&
+      s.wands &&
+      s.login.phase === 'idle' &&
+      !backup.open
+    ) {
+      history.replaceState(null, '', '/')
+      openWands()
+    } else if (location.search === '?settings=bark' && s.login.phase === 'idle') {
       history.replaceState(null, '', '/')
       openBackup(!s.bot)
     }
@@ -516,6 +534,120 @@ async function sync() {
     offline()
   }
 }
+
+const wandsDialog = $('wandsDialog')
+const wandsLabels = {
+  disconnected: '未登录',
+  connecting: '连接中',
+  online: '在线',
+  offline: '离线',
+  expired: '登录失效',
+  custom: '本机配置',
+}
+let wandsRevision,
+  wandsBusy = false
+function updateWands() {
+  const { phase, name } = state.wands ?? {}
+  $('wandsSettings').hidden = !Object.hasOwn(wandsLabels, phase)
+  if ($('wandsSettings').hidden) {
+    if (wandsDialog.open) wandsDialog.close()
+    return
+  }
+  $('wandsStatus').textContent = wandsLabels[phase]
+  $('wandsStatus').classList.toggle('enabled', phase === 'online')
+  $('wandsStatus').classList.toggle('failed', phase === 'expired')
+  if (!wandsDialog.open) return
+  const custom = phase === 'custom'
+  const signingIn = phase === 'disconnected' || phase === 'expired'
+  const bound = state.collaboration === 'bound'
+  const bot = 'ClawBot · ' + state.bot
+  const canBind = !custom && !signingIn && !bound && !!state.bot
+  $('wandsPhase').textContent = wandsLabels[phase]
+  $('wandsPhase').classList.toggle('enabled', phase === 'online')
+  $('wandsIntro').textContent = {
+    disconnected: '请用你的个人 WANDS 账号登录。仅限在组成员，Bridge 不保存密码。',
+    expired: '登录已失效，请用原来的个人 WANDS 账号重新登录。',
+    connecting: '正在连接 WANDS 中转服务。',
+    online: '已连接中转服务。给同事留言、共享或调用技能都可以直接告诉工作 Agent。',
+    offline: '暂时无法连接中转服务，Bridge 会自动重试。',
+    custom: '此连接由本机配置文件管理。请在原配置中更改账号和微信绑定。',
+  }[phase]
+  $('wandsForm').hidden = !signingIn
+  if (!signingIn) $('wandsPassword').value = ''
+  $('wandsBindOption').hidden = !state.bot
+  $('wandsBinding').textContent = '绑定当前微信（' + bot + '）'
+  $('wandsAccount').hidden = phase === 'disconnected'
+  $('wandsName').textContent = name || 'WANDS 账号'
+  $('wandsWeChat').textContent = !state.bot
+    ? '微信尚未配对'
+    : bound
+      ? '已绑定 ' + bot
+      : '尚未绑定 ' + bot
+  $('wandsExitNote').hidden = $('wandsLogout').hidden = custom || phase === 'disconnected'
+  $('wandsBind').hidden = !canBind
+  $('wandsLogin').hidden = !signingIn
+  $('wandsLogin').textContent = phase === 'expired' ? '重新登录' : '登录'
+  $('wandsDone').hidden = signingIn || canBind
+}
+function openWands() {
+  if ($('wandsSettings').hidden || wandsDialog.open || wandsBusy) return
+  wandsRevision = state.settingsRevision
+  $('wandsForm').reset()
+  $('wandsBindWeChat').checked =
+    Boolean(state.bot) && (state.wands.phase === 'disconnected' || state.collaboration === 'bound')
+  $('wandsFeedback').textContent = ''
+  wandsDialog.showModal()
+  updateWands()
+  if (!$('wandsForm').hidden) $('wandsEmail').focus()
+}
+async function submitWands(action) {
+  if (wandsBusy || !wandsDialog.open || state.wands.phase === 'custom') return
+  const feedback = $('wandsFeedback')
+  const isLogin = action === 'login'
+  wandsBusy = true
+  $('wandsSettings').disabled = true
+  const fields = wandsDialog.querySelectorAll('input, button:not(.close)')
+  for (const field of fields) field.disabled = true
+  feedback.classList.remove('failed')
+  feedback.textContent = isLogin ? '正在验证账号…' : '正在更新…'
+  try {
+    const pending = api('wands/' + action, {
+      revision: wandsRevision,
+      ...(isLogin && {
+        email: $('wandsEmail').value.trim(),
+        password: $('wandsPassword').value,
+        bindWeChat: !!state.bot && $('wandsBindWeChat').checked,
+      }),
+    })
+    $('wandsPassword').value = ''
+    const result = await pending
+    if (!result.ok) throw Error(result.error)
+    feedback.textContent = ''
+    $('wandsForm').reset()
+    if (action === 'logout') wandsDialog.close()
+    // SSE may supersede sync() before state has been updated. Use the
+    // revision confirmed by this mutation, never a stale in-flight read.
+    wandsRevision = result.revision
+    await sync()
+  } catch (e) {
+    feedback.classList.add('failed')
+    feedback.textContent = e.message
+  } finally {
+    wandsBusy = false
+    $('wandsSettings').disabled = false
+    for (const field of fields) field.disabled = false
+  }
+}
+$('wandsSettings').onclick = openWands
+$('wandsClose').onclick = $('wandsDone').onclick = () => wandsDialog.close()
+wandsDialog.onclose = () => $('wandsForm').reset()
+$('wandsForm').onsubmit = (e) => {
+  e.preventDefault()
+  submitWands('login')
+}
+$('wandsBind').onclick = () => submitWands('bind')
+$('wandsLogout').onclick = () => submitWands('logout')
+window.addEventListener('hashchange', sync)
 
 const backup = $('backup')
 let editing = null

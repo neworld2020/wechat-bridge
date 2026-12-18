@@ -155,7 +155,7 @@ for await (const line of lines) {
         ? params.protocolVersion
         : versions[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'wands-bridge', version: '0.14.0' },
+      serverInfo: { name: 'wands-bridge', version: '0.15.0' },
     })
   } else if (method === 'ping') ok({})
   else if (!ready) fail(-32002, 'Not initialized')

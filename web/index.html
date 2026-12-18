@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>微信收件箱 · WANDS Bridge</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap nav">
+        <div class="brand">
+          <img src="/mark.svg" width="34" alt="" />WANDS Bridge<span>Codex</span>
+        </div>
+        <div id="topStatus" role="status"><i class="dot"></i><span id="state">连接中</span></div>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="inbox">
+        <div class="title">
+          <h1>微信收件箱</h1>
+          <label class="search"
+            ><i data-icon="search"></i
+            ><input
+              id="search"
+              type="search"
+              placeholder="搜索消息或文件"
+              aria-label="搜索消息或文件"
+          /></label>
+        </div>
+        <nav id="filters" aria-label="按类型筛选"></nav>
+        <div id="feed" aria-live="polite"></div>
+        <button id="more" hidden>显示更多</button>
+      </section>
+      <aside>
+        <section class="account">
+          <svg viewBox="0 0 320 128" class="bridge" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.2">
+              <path d="M0 90H320M0 100H320M-20 83Q28 83 70 28Q160 118 250 28Q292 83 340 83" />
+              <path
+                d="M66 25v84h8V25z M246 25v84h8V25zM86 44v46m16-33v33m16-25v25m16-20v20m16-17v17m20-17v17m16-20v20m16-25v25m16-33v33m16-46v46M14 77v13m16-21v21m16-34v34m228-34v34m16-21v21m16-13v13"
+              />
+              <path d="M5 112h28m12 4h45m-14 5h32m28-10h24m19 8h34m10-6h61m8 9h19" />
+            </g>
+            <circle cx="70" cy="27" r="4" fill="currentColor" />
+            <circle cx="250" cy="27" r="4" fill="currentColor" />
+          </svg>
+          <div class="eyebrow">微信连接</div>
+          <h2 id="bot">ClawBot</h2>
+          <div class="server"><i data-icon="laptop"></i>Codex · 自动回复微信</div>
+        </section>
+        <div class="details">
+          <div><span>已接收</span><b id="total">—</b></div>
+          <div><span>上次同步</span><b id="sync">—</b></div>
+          <div class="error" role="alert" id="warning" hidden></div>
+          <button id="toggle"><i data-icon="pause"></i><span>暂停接收</span></button>
+          <button id="backupSettings" hidden>
+            <i data-icon="bell"></i>备用通知<span id="backupStatus"></span>
+          </button>
+          <button id="pair" class="bare"><i data-icon="scan"></i><span>重新配对</span></button>
+        </div>
+        <p class="hint">
+          <i data-icon="shield"></i>文字和语音转写会发给
+          Codex，最终回答发回微信。附件留在本机。关闭网页后仍会自动回复。
+        </p>
+      </aside>
+    </main>
+    <dialog id="backup" aria-labelledby="backupTitle">
+      <button class="close bare" id="backupClose" aria-label="关闭">
+        <i data-icon="close"></i>
+      </button>
+      <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
+      <h2 id="backupTitle">Bark 备用通知 <small>可选</small></h2>
+      <p id="backupIntro"></p>
+      <form id="backupForm" autocomplete="off">
+        <label for="barkKey">推送地址或设备密钥</label>
+        <div class="keyLine">
+          <input
+            id="barkKey"
+            type="password"
+            autocomplete="off"
+            maxlength="1024"
+            spellcheck="false"
+            autocapitalize="off"
+            aria-describedby="keyHint"
+          />
+          <button type="button" id="testBark">发送测试</button>
+        </div>
+        <div id="keyHint"></div>
+        <label class="bodyOption">
+          <input type="checkbox" id="includeBody" />
+          <span
+            >附上 Codex 最终回复<small
+              >不勾选时，Bark
+              会提醒你回微信发任意消息唤醒。先回答新消息，再给出之前回复的摘要，询问是否展开。勾选后，回复正文会经过
+              Bark 服务，也可能出现在锁屏上。审批消息始终只发提醒。</small
+            ></span
+          >
+        </label>
+        <div id="backupFeedback" role="status"></div>
+        <div class="backupActions">
+          <button id="disableBark" type="button" class="bare" hidden>关闭并移除密钥</button>
+          <button id="skipBark" type="button" hidden>跳过设置</button>
+          <button id="saveBark" class="primary">保存并启用</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="pairing">
+      <button class="close bare" id="close" aria-label="关闭"><i data-icon="close"></i></button>
+      <div class="brand"><img src="/mark.svg" width="32" alt="" />WANDS Bridge</div>
+      <h2 id="pairTitle">连接微信</h2>
+      <p id="pairText"></p>
+      <img id="qr" alt="微信配对二维码" hidden />
+      <form id="verify" hidden>
+        <input
+          id="pin"
+          type="password"
+          maxlength="12"
+          inputmode="numeric"
+          autocomplete="one-time-code"
+          pattern="[0-9]+"
+          placeholder="手机显示的配对码"
+          required
+        /><button class="primary">确认配对</button>
+      </form>
+      <button id="refresh" class="primary">生成二维码</button>
+    </dialog>
+  </body>
+</html>

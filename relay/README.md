@@ -56,10 +56,10 @@
 | --- | --- |
 | `GET /v1/me` | 返回本人的 `{id,name,groups}` |
 | `GET /v1/members` | 返回 `{members:[{id,name,aliases}]}` |
-| `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope}]}` 完整替换本人目录，空数组撤销全部 |
-| `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,owner}]}` |
+| `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope,revision?,until?}]}` 完整替换本人目录，空数组撤销全部 |
+| `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,revision?,until?,owner}]}` |
 | `GET /v1/audience?scope=group%3Ateam` | 预览共享对象，返回 `{members:[成员ID,...]}`，排除本人。可查自己的组、all 或 off，不改变发布范围 |
-| `POST /v1/inboxes/:id/requests` | 向另一位成员提交 `{skill,text,args?,allowContact?,expiresAt?}`，返回 201 和委托当前状态 |
+| `POST /v1/inboxes/:id/requests` | 向另一位成员提交 `{skill,text,args?,allowContact?,expiresAt?,revision?}`，返回 201 和委托当前状态 |
 | `GET /v1/requests` | 返回本人参与的 `{requests:[...]}`，按创建时间倒序 |
 | `GET /v1/requests/:id` | 返回单条完整委托，仅参与双方可查看 |
 | `POST /v1/requests/:id/updates` | 提交 `{version,action,text?,args?,data?}`，返回更新后的委托 |
@@ -67,26 +67,42 @@
 
 每次 POST 必须带 `Idempotency-Key`，长度 1 到 180 个可见 ASCII 字符，不含空格。每项新操作使用新的随机键，网络重试复用原键和相同内容。服务按身份去重，忽略对象键顺序。相同提交返回原委托的最新状态，复用键发送不同操作会返回 409。成功状态、事件和去重记录在同一事务中写入。
 
-发送普通留言时，工作端使用 `skill: "message"` 和 `allowContact: true`。留言由接收人决定如何回复，不依赖技能目录。技能目录只保存已发布的技能标识、描述和范围。Relay 不加载任何人的 SKILL 或代码。
+## 发布与调用
 
-技能范围 `all` 面向全体受邀成员，`group:team` 要求双方都属于 team 组，`off` 不保存到目录。未发布或无权自动调用的技能仍可提交申请。Relay 在读取时向接收方附加 `authorized` 和 `fromGroups`，接收方还需复核本机规则。自动回复结果提交时，Relay 会在事务内重新校验发布范围。
+普通留言使用 `skill: "message"` 和 `allowContact: true`。保留名 `message` 不可发布。留言由接收人决定如何回复。技能的实现与执行留在发布者设备，Relay 只保存目录、委托、事件和回执。
+
+- `scope` 为 `all` 时覆盖全部受邀成员，`group:team` 要求双方都属于 team 组。`off` 不写入目录。`until` 为 Unix 毫秒，省略或填 null 表示不限制时间。到期后目录立即隐藏该项，领取和结果交付也会失败，即使执行设备尚未同步。
+- `revision` 是发布者提供的 64 位十六进制发布版本。发布者应在重新发布、技能或授权条件变化时生成新值，撤回后重新开放也要更换。重复同步同一份目录时保留原值。不带 revision 的目录项仅兼容既有的只读处理器。
+- 发送者可在提交时携带发现的 `revision`。省略时，Relay 在提交事务里绑定当前可用的发布版本。无权、未发布、已过期或预期版本不匹配的请求不能自动执行，之后扩大权限也不会让这些请求自动生效。显式指定版本但未能绑定时返回 `revision: null`。无法证明创建时有权的旧记录同样只允许人工处理。
+- 接收端读取的 `authorized` 表示提交时及当前均有权调用同一发布版本。`fromGroups` 用于复核本机规则。两项信息都只提供给接收端。发起人可通过 `allowContact` 允许未能自动处理的请求转给本人。人工转交只可对已发布 SKILL 作文字回复，不能转为运行许可。
 
 ## 委托状态机
 
-每条委托包含 `id,from,to,version,status,skill,args,text,allowContact,expiresAt,history`。发起人取自登录身份，初始版本为 1，状态为 `submitted`。每次转换增加一个版本，历史项记录 `actor,action,text,version`，结果可附加 `data` 对象。回复须携带当前版本。
+每条委托包含 `id,from,to,version,status,skill,args,text,allowContact,expiresAt,history`，有绑定的发布版本时还包含 `revision`。发起人取自登录身份。委托的 `version` 是状态序号，从 1 开始，每次转换递增。更新必须携带当前序号。委托补充信息时不会切换所绑定的 `revision`。
 
 | 当前状态 | 操作者 | 动作 | 新状态与条件 |
 | --- | --- | --- | --- |
+| submitted | 接收方 | start | running，绑定的发布版本仍有效、双方仍有权、且没有人工转交历史 |
 | submitted | 接收方 | hold | waiting_owner，仅当发起人明确允许联系本人 |
 | submitted 或 waiting_owner | 接收方 | ask | waiting_sender，向发起人追问，文字不能为空 |
+| running | 接收方 | ask | waiting_sender，仍获授权，且尚未执行需补充信息的操作 |
 | waiting_sender | 发起人 | reply | submitted，补充文字或 args，同名参数覆盖，保留原始请求文字 |
-| submitted | 接收方 | complete | completed，自动返回结果时技能必须仍对发起人开放 |
-| waiting_owner | 接收方 | complete | completed，转交后由本人明确答复 |
-| 任一未结束状态 | 接收方 | decline 或 fail | declined 或 failed |
-| 任一未结束状态 | 发起人 | cancel | cancelled |
-| 任一未结束状态 | Relay | expire | expired，达到截止时间时生效 |
+| running | 接收方 | complete | completed，事务中再次核对发布版本、范围与期限，允许随结果提供 data |
+| submitted | 接收方 | complete | completed，仅限未绑定 revision 的既有只读处理器，须仍获授权 |
+| waiting_owner | 接收方 | complete | completed，人工答复。带版本的 SKILL 只能发送本人指定的文字 |
+| submitted、waiting_owner 或 waiting_sender | 接收方 | decline | declined |
+| submitted、waiting_owner 或 waiting_sender | 发起人 | cancel | cancelled |
+| 任一未结束状态 | 接收方 | fail | failed，运行期间失去授权时只保留 Relay 提供的状态说明 |
+| 任一未结束状态 | Relay | expire | expired，达到委托截止时间时生效 |
 
-`allowContact` 默认 false，此时允许向发起人补问，但不能转交接收人本人。截止时间为 Unix 毫秒，默认七天。每次已认证访问先处理到期委托，离线或重启也不会延长有效期。所有终态都不可再更新。
+### 执行前的领取
+
+1. 对带发布版本的技能，执行端先调用 `POST /v1/requests/:id/updates`，传入 `{"action":"start","version":1}`。用实际的最新状态序号替换示例值。每次竞争领取独立生成随机幂等键。Relay 在一个事务中核实身份、授权和版本，写入 running 以及新的事件。
+2. **仅首次收到 `claimed:true` 且状态为 running 的直接回执才可以执行**。同键重试返回当前状态及 `claimed:false`，不同键竞争或重领返回 409。普通读取和事件通知不带 claimed。丢失领取回执时不能凭 running 再次执行。该规则防止重复执行，无法保证系统外的动作一定发生。
+3. 执行端只在尚未产生副作用、确实需要发起方补充信息时使用 ask。发起方 reply 后须重新领取新状态序号，仍需匹配原发布版本。若已转交本人则禁止再领取。完成或失败回执丢失时仅按原幂等键重试回执，不重跑技能。
+4. 执行中的委托无法撤回或再次领取。授权失效后，complete 和 ask 返回 409，执行端应以 fail 收尾。Relay 会丢弃本次 fail 中的自定义文字。运行中到期或在失去授权后报告失败，均附加 `outcomeUnknown:true`，需先核实外部效果，不能假定已回滚。
+
+`allowContact` 默认 false，此时允许向发起人补问，但不能转交接收人本人。委托截止时间 `expiresAt` 为 Unix 毫秒，默认七天。每次已认证访问先处理到期委托，离线或重启也不会延长有效期。所有终态都不可再更新。
 
 错误响应为 `{error: 机器可读错误码}`。参数错误返回 400，凭据无效返回 401，无权执行返回 403，记录不存在或不属于本人返回 404，版本、权限变更或状态冲突返回 409，正文过大返回 413，身份服务不可用返回 503。遇到 409 应重新读取委托并决定后续处理。
 

@@ -1,6 +1,6 @@
 {
   "name": "wands-bridge-codex",
-  "version": "0.13.1",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,10 +13,12 @@
     "relay": "node relay/server.mjs",
     "worker": "node bin/worker.mjs",
     "collab": "node skills/wands-collaboration/scripts/client.mjs",
-    "demo": "node bin/demo.mjs"
+    "demo": "node bin/demo.mjs",
+    "demo:publish": "node bin/demo-publish.mjs"
   },
   "dependencies": {
     "qrcode-generator": "2.0.4",
-    "silk-wasm": "3.7.1"
+    "silk-wasm": "3.7.1",
+    "yaml": "^2.9.1"
   }
 }

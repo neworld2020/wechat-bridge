@@ -256,7 +256,7 @@ function updateAnswer(card, job) {
     failed: '创建失败',
     unknown: '结果未知',
   }
-  const scope = { once: '仅这一步', turn: '仅当前轮次', session: '本次会话', rule: '同意保存规则' }
+  const scope = { publication: '同意持续共享', once: '仅这一步', turn: '仅当前轮次', session: '本次会话', rule: '同意保存规则' }
   const describe = (event) => {
     const text = label[event.state] || event.state
     if (event.grantType) return text + ' · ' + scope[event.grantType]

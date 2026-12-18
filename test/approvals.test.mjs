@@ -743,3 +743,44 @@ test('a native WANDS approval shows concrete recipient, fields and contact scope
   push('同意')
   assert.equal((await result).action, 'accept')
 })
+
+test('a publication approval explains continuing permission and concrete local effects', async (t) => {
+  const { db, begin, previews, push } = fixture(t)
+  db.queue('owner').take()
+  const cmd = {
+    op: 'publish',
+    skill: 'test.write',
+    scope: 'group:demo',
+    description: '写入单词',
+    permissions: { network: true, writeRoots: ['/tmp/records'] },
+  }
+  const { result } = await begin({
+    id: 56,
+    method: 'mcpServer/elicitation/request',
+    params: {
+      serverName: 'wands_bridge',
+      message: 'Allow tool?',
+      mode: 'form',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: { tool_name: 'wands_collaboration', tool_params: JSON.stringify(cmd) },
+    },
+  })
+  const { answer } = previews[0]
+  for (const part of [
+    'test.write',
+    'group:demo',
+    '允许执行环境联网',
+    '/tmp/records',
+    '写入单词',
+    '反复调用',
+    '不再逐次',
+  ])
+    assert.ok(answer.includes(part), answer)
+  assert.doesNotMatch(answer, /同意只对这一步有效/)
+  push('同意')
+  assert.equal((await result).action, 'accept')
+  assert.equal(db.list().at(-1).codex.timeline.at(-1).grantType, 'publication')
+  const reply = outcomeText({ state: 'approved', grant: 'publication' }, '已发布')
+  assert.match(reply, /成员可直接调用/)
+  assert.doesNotMatch(reply, /只限这一次/)
+})

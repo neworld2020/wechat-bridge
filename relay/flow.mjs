@@ -6,7 +6,11 @@ const receiver = {
   fail: 'failed',
 }
 export const transitions = {
-  submitted: { to: { ...receiver, hold: 'waiting_owner' }, from: { cancel: 'cancelled' } },
+  submitted: {
+    to: { ...receiver, hold: 'waiting_owner', start: 'running' },
+    from: { cancel: 'cancelled' },
+  },
+  running: { to: { complete: 'completed', ask: 'waiting_sender', fail: 'failed' }, from: {} },
   waiting_owner: { to: receiver, from: { cancel: 'cancelled' } },
   waiting_sender: {
     to: { decline: 'declined', fail: 'failed' },
@@ -26,6 +30,7 @@ export function check(value, reason = 'invalid_body', status = 400) {
 }
 export const idOk = (value) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/.test(value)
+const revisionOk = (v) => typeof v === 'string' && /^[a-fA-F0-9]{64}$/.test(v)
 const isObject = (value) => !!value && !Array.isArray(value) && typeof value === 'object'
 const validText = (text) => typeof text === 'string' && text.length <= 16384
 export function checkFields(data, fields) {
@@ -57,8 +62,13 @@ export function checkSkills({ groups }, body) {
   check(Array.isArray(body.skills))
   const seen = new Set()
   for (const item of body.skills) {
-    checkFields(item, ['id', 'description', 'scope'])
-    check(idOk(item.id) && !seen.has(item.id), 'invalid_skill')
+    checkFields(item, ['id', 'description', 'scope', 'revision', 'until'])
+    check(idOk(item.id) && item.id !== 'message' && !seen.has(item.id), 'invalid_skill')
+    check(item.revision === undefined || revisionOk(item.revision), 'invalid_revision')
+    check(
+      item.until == null || (Number.isSafeInteger(item.until) && item.until >= 0),
+      'invalid_until',
+    )
     seen.add(item.id)
     check(validText(item.description) && !!item.description.trim(), 'invalid_description')
     check(
@@ -70,7 +80,8 @@ export function checkSkills({ groups }, body) {
 }
 
 export function submit(id, from, to, body, now) {
-  checkFields(body, ['skill', 'text', 'args', 'allowContact', 'expiresAt'])
+  checkFields(body, ['skill', 'text', 'args', 'allowContact', 'expiresAt', 'revision'])
+  check(body.revision === undefined || revisionOk(body.revision), 'invalid_revision')
   const { skill, text, args = {}, allowContact = false, expiresAt = now + 7 * 86400000 } = body
   check(from !== to, 'same_participant')
   check(idOk(skill) && validText(text) && isObject(args) && typeof allowContact === 'boolean')
@@ -99,10 +110,16 @@ function append(request, status, event) {
 
 export function expire(request, now) {
   check(Object.hasOwn(transitions, request.status) && request.expiresAt <= now, 'not_due', 409)
-  return append(request, 'expired', { actor: 'relay', action: 'expire', text: '' })
+  const running = request.status === 'running'
+  if (running) request.outcomeUnknown = true
+  return append(request, 'expired', {
+    actor: 'relay',
+    action: 'expire',
+    text: running ? '委托在执行期间到期，结果未知，请先核实，勿重复提交。' : '',
+  })
 }
 
-export function update(request, actor, body, authorized) {
+export function update(request, actor, body, { authorized, requiresClaim }) {
   const side = actor === request.from ? 'from' : 'to'
   check(actor === request[side], 'not_found', 404)
   checkFields(body, ['version', 'action', 'text', 'args', 'data'])
@@ -121,19 +138,40 @@ export function update(request, actor, body, authorized) {
     )
   }
   check(action !== 'hold' || request.allowContact, 'contact_disabled', 403)
-  // Re-check publication inside the same transaction as result delivery.
-  // A human can still answer a private request via waiting_owner.
-  check(
-    action !== 'complete' || request.status === 'waiting_owner' || authorized,
-    'scope_changed',
-    409,
-  )
+  // Publication and grant checks share the transaction with the state change.
+  // A reply to a human's question must never silently run the published skill.
+  if (action === 'start') {
+    check(authorized && request.revision, 'scope_changed', 409)
+    check(!request.history.some((h) => h.action === 'hold'), 'manual_only', 409)
+  }
+  if (request.status === 'running' && action !== 'fail') {
+    check(authorized, 'scope_changed', 409)
+  }
+  if (action === 'complete') {
+    if (request.status === 'submitted') {
+      check(authorized, 'scope_changed', 409)
+      check(!requiresClaim, 'claim_required', 409)
+    }
+    if (request.status === 'waiting_owner' && requiresClaim) {
+      check(data === undefined && text.trim(), 'manual_text_only', 409)
+    }
+  }
   check(args === undefined || (action === 'reply' && isObject(args)), 'invalid_args')
   check(data === undefined || (action === 'complete' && isObject(data)), 'invalid_data')
   if (action === 'ask') check(text.trim().length > 0, 'empty_question')
   if (action === 'reply') {
     check(text.trim() || (args && Object.keys(args).length), 'empty_reply')
     if (args) request.args = { ...request.args, ...args }
+  }
+  // Revocation may race a running external operation. Record failure without
+  // exposing its result or claiming that the operation was rolled back.
+  if (request.status === 'running' && action === 'fail' && !authorized) {
+    request.outcomeUnknown = true
+    return append(request, 'failed', {
+      actor,
+      action,
+      text: '授权已变更，未返回执行结果。操作是否生效仍需核实，请勿重复提交。',
+    })
   }
   return append(request, allowed[action], {
     actor,

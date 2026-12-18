@@ -350,3 +350,208 @@ test('Relay optional retention expires bodies only, preserving deduplication and
   assert.equal((await h.get('song', 'device/events')).events.length, 4)
   assert.equal((await h.get('song', 'requests')).requests.length, 2)
 })
+
+const published = {
+  id: sample.skill,
+  scope: 'group:alpha',
+  description: '测试共享能力',
+  revision: 'a'.repeat(64),
+}
+const nextRevision = 'b'.repeat(64)
+const claim = { action: 'start', version: 1 }
+const result = { action: 'complete', version: 2, text: 'ok', data: { value: 4 } }
+
+test('Relay binds publishing metadata, filters deadlines and rejects spoofed claims', async (t) => {
+  const h = await fixture(t)
+  for (const extra of [
+    { id: 'message' },
+    { revision: 'a'.repeat(63) },
+    { revision: 'x'.repeat(64) },
+    { revision: null },
+    { until: 1.5 },
+    { until: 'never' },
+    { until: -1 },
+  ])
+    await h.publish('song', [{ ...published, ...extra }], 400)
+  await h.publish('song', [{ ...published, until: null }])
+  await h.post('lin', inbox, { ...sample, revision: 'old' }, 400)
+  await h.post('lin', inbox, { ...sample, autoEligible: true }, 400)
+  await h.post('lin', inbox, { ...sample, claimed: true }, 400)
+  await h.post('lin', inbox, { ...sample, requiresClaim: false }, 400)
+  const until = h.advance(0) + 200
+  await h.publish('song', [{ ...published, until }])
+  assert.deepEqual((await h.get('lin', 'capabilities')).skills, [
+    { ...published, until, owner: 'song' },
+  ])
+  assert.deepEqual((await h.get('chen', 'capabilities')).skills, [])
+  const r = await h.create('auto-bind')
+  assert.equal(r.revision, published.revision)
+  assert.equal(r.autoEligible, undefined)
+  assert.equal(r.requiresClaim, undefined)
+  assert.equal((await h.get('song', 'requests/' + r.id)).authorized, true)
+  h.advance(200)
+  assert.deepEqual((await h.get('lin', 'capabilities')).skills, [])
+  assert.equal((await h.get('song', 'requests/' + r.id)).authorized, false)
+  await h.post('song', update(r.id), claim, 409)
+})
+
+test('only an original start response grants execution, including when its key is retried after restart', async (t) => {
+  const h = await fixture(t)
+  await h.publish('song', [published])
+  const r = await h.create('invoke', { ...sample, revision: published.revision })
+  const path = update(r.id)
+  await h.post('lin', path, claim, 403)
+  await h.post('song', path, { ...result, version: 1 }, 409)
+  await h.post('song', path, { action: 'complete', version: 1, text: 'bypass' }, 409)
+  const attempts = await Promise.all(
+    [1, 2].map(() => h.post('song', path, claim, 200, 'same-start')),
+  )
+  assert.deepEqual(attempts.map((r) => r.claimed).sort(), [false, true])
+  for (const running of attempts) {
+    assert.equal(running.status, 'running')
+    assert.equal(running.version, 2)
+    assert.equal(running.revision, published.revision)
+    assert.equal(running.authorized, true)
+  }
+  await h.start()
+  assert.equal((await h.post('song', path, claim, 200, 'same-start')).claimed, false)
+  assert.equal((await h.get('song', 'requests/' + r.id)).claimed, undefined)
+  assert.equal((await h.get('lin', 'requests/' + r.id)).claimed, undefined)
+  await h.post('song', path, claim, 409)
+  await h.post('song', path, { ...claim, version: 2 }, 409)
+  await h.post('lin', path, { version: 2, action: 'cancel' }, 409)
+  for (const action of ['decline', 'hold']) await h.post('song', path, { version: 2, action }, 409)
+  assert.equal((await h.post('song', path, result)).status, 'completed')
+  const duplicate = await h.post('song', path, claim, 200, 'same-start')
+  assert.equal(duplicate.status, 'completed')
+  assert.equal(duplicate.claimed, false)
+  assert.deepEqual(
+    duplicate.history.map((h) => h.action),
+    ['submit', 'start', 'complete'],
+  )
+  assert.deepEqual(
+    (await h.get('lin', 'device/events')).events.map((e) => e.version),
+    [1, 2, 3],
+  )
+})
+
+test('Relay commits one of competing device claims or sender withdrawal', async (t) => {
+  const h = await fixture(t)
+  await h.publish('song', [published])
+  const first = await h.create('devices')
+  const claims = await Promise.all(
+    [1, 2].map(() => h.post('song', update(first.id), claim, [200, 409])),
+  )
+  assert.equal(claims.filter((r) => r.claimed === true).length, 1)
+  assert.equal(claims.filter((r) => r.error === 'version_conflict').length, 1)
+  const race = await h.create('race')
+  const responses = await Promise.all([
+    h.post('lin', update(race.id), { action: 'cancel', version: 1 }, [200, 409]),
+    h.post('song', update(race.id), claim, [200, 409]),
+  ])
+  const current = await h.get('lin', 'requests/' + race.id)
+  assert.equal(current.version, 2)
+  assert.equal(responses.filter((r) => r.error === 'version_conflict').length, 1)
+  assert.equal(responses.filter((r) => r.claimed).length, current.status === 'running' ? 1 : 0)
+  assert(['cancelled', 'running'].includes(current.status))
+})
+
+test('unpublished, expired, unauthorized and mismatched calls never become runnable after a new grant', async (t) => {
+  const h = await fixture(t)
+  const unpublished = await h.create('initially-missing')
+  await h.publish('song', [published])
+  const hidden = await h.post('chen', inbox, sample, 201)
+  const mismatched = await h.create('changed', { ...sample, revision: nextRevision })
+  assert.equal(mismatched.revision, null)
+  assert.equal(hidden.revision, undefined)
+  await h.publish('song', [{ ...published, until: h.advance(0) }])
+  const expired = await h.create('expired-grant')
+  await h.publish('song', [{ ...published, revision: nextRevision, scope: 'all' }])
+  for (const r of [unpublished, hidden, mismatched, expired]) {
+    assert.equal((await h.get('song', 'requests/' + r.id)).authorized, false)
+    await h.post('song', update(r.id), claim, 409)
+    await h.post('song', update(r.id), { version: 1, action: 'hold' })
+    await h.post('song', update(r.id), result, 409)
+    assert.equal(
+      (await h.post('song', update(r.id), { version: 2, action: 'complete', text: '仅限本人回复' }))
+        .status,
+      'completed',
+    )
+  }
+  // A publication without a revision cannot be used as a fallback to start a
+  // rejected request under the old automatic read-only route either.
+  const legacy = await h.create('stale-revision', { ...sample, revision: published.revision })
+  await h.publish('song', [{ id: sample.skill, description: 'legacy', scope: 'all' }])
+  assert.equal((await h.get('song', 'requests/' + legacy.id)).authorized, false)
+  await h.post('song', update(legacy.id), { ...result, version: 1 }, 409)
+})
+
+test('only an automatic clarification permits another claim on the same published revision', async (t) => {
+  const h = await fixture(t)
+  await h.publish('song', [published])
+  const automatic = await h.create('auto')
+  const manual = await h.create('private')
+  for (const [r, action] of [
+    [automatic, 'start'],
+    [manual, 'hold'],
+  ]) {
+    const path = update(r.id)
+    await h.post('song', path, { version: 1, action })
+    await h.post('song', path, { version: 2, action: 'ask', text: '请补充内容' })
+    const reply = await h.post('lin', path, {
+      version: 3,
+      action: 'reply',
+      text: '补充',
+      args: { value: 'new' },
+    })
+    assert.equal(reply.status, 'submitted')
+    assert.equal(reply.revision, published.revision)
+    assert.equal(reply.args.value, 'new')
+  }
+  const second = await h.post('song', update(automatic.id), { ...claim, version: 4 })
+  assert.equal(second.claimed, true)
+  assert.equal(second.version, 5)
+  assert.equal(
+    (await h.post('song', update(manual.id), { ...claim, version: 4 }, 409)).error,
+    'manual_only',
+  )
+})
+
+test('a changed publication, elapsed grant or removed membership prevents both delivery and clarification after claim', async (t) => {
+  const h = await fixture(t)
+  for (const kind of ['change', 'withdraw', 'end', 'membership']) {
+    await h.publish('song', [{ ...published, until: h.advance(0) + 100 }])
+    const pending = await h.create('pending-' + kind)
+    const running = await h.create('running-' + kind)
+    const path = update(running.id)
+    await h.post('song', path, claim)
+    if (kind === 'change') await h.publish('song', [{ ...published, revision: nextRevision }])
+    if (kind === 'withdraw') await h.publish('song', [])
+    if (kind === 'end') h.advance(100)
+    if (kind === 'membership')
+      await h.start({ members: members.map((m) => (m.id === 'lin' ? { ...m, groups: [] } : m)) })
+    await h.post('song', update(pending.id), claim, 409)
+    assert.equal((await h.post('song', path, result, 409)).error, 'scope_changed')
+    await h.post('song', path, { action: 'ask', version: 2, text: 'private detail' }, 409)
+    const state = await h.post('song', path, { action: 'fail', version: 2, text: 'private detail' })
+    assert.equal(state.status, 'failed')
+    assert.equal(state.outcomeUnknown, true)
+    assert.doesNotMatch(JSON.stringify(state), /private detail/)
+    assert.equal(state.history.length, 3)
+  }
+})
+
+test('a running call expires to an uncertain outcome without being reclaimed', async (t) => {
+  const h = await fixture(t)
+  await h.publish('song', [published])
+  const r = await h.create('lost-receipt', { ...sample, expiresAt: h.advance(0) + 200 })
+  await h.post('song', update(r.id), claim, 200, 'lost-key')
+  h.advance(200)
+  await h.start()
+  await h.post('song', update(r.id), result, 409)
+  const expired = await h.get('lin', 'requests/' + r.id)
+  assert.equal(expired.status, 'expired')
+  assert.equal(expired.outcomeUnknown, true)
+  assert.match(expired.history.at(-1).text, /未知/)
+  assert.equal((await h.post('song', update(r.id), claim, 200, 'lost-key')).claimed, false)
+})

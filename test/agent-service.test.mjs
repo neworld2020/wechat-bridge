@@ -470,3 +470,61 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
   assert.equal(JSON.parse(byId.get('ok').result.content[0].text).member, 'song')
   assert.deepEqual(await song.call({ op: 'list' }), [])
 })
+
+test('owner publishes and withdraws an installed skill via MCP, only public fields reach a peer', async (t) => {
+  const [lin, song] = await setup(t)
+  const root = join(song.dir, 'private-skills')
+  const skill = 'test-write'
+  const pkg = join(root, skill)
+  mkdirSync(pkg, { recursive: true })
+  writeFileSync(
+    join(pkg, 'SKILL.md'),
+    '---\nname: test-write\ndescription: 演示写入\n---\nprivate-manual\n',
+  )
+  await lin.configure({ skillRoots: [] })
+  await song.configure({ skillRoots: [root] })
+  await lin.service()
+  await song.service()
+  async function call(cmd) {
+    const { stdout } = await song.run(
+      mcp,
+      initialize +
+        initialized +
+        tool(1, cmd, cmd.op === 'publish' ? 'wands_collaboration' : 'wands_lookup'),
+    )
+    const { result } = JSON.parse(stdout.trim().split('\n').at(-1))
+    assert.ok(!result.isError, JSON.stringify(result))
+    return JSON.parse(result.content[0].text)
+  }
+  assert.deepEqual(await call({ op: 'installed' }), [
+    { id: skill, description: '演示写入', state: 'unpublished' },
+  ])
+  assert.deepEqual(await lin.cli({ op: 'discover' }), [])
+  const options = {
+    skill,
+    scope: 'all',
+    description: '演示',
+    permissions: { network: true, writeRoots: [] },
+  }
+  const preview = await call({ op: 'preview', ...options })
+  assert.deepEqual(preview.audience, ['lin'])
+  assert.deepEqual(preview.permissions, options.permissions)
+  assert.match(preview.impact.join(' '), /反复调用/)
+  assert.doesNotMatch(JSON.stringify(preview), /private-manual/)
+  const grant = await call({ op: 'publish', ...options, confirmation: preview.confirmation })
+  assert.equal(grant.state, 'active')
+  assert.deepEqual(await lin.cli({ op: 'discover' }), [
+    {
+      owner: 'song',
+      id: skill,
+      description: '演示',
+      scope: 'all',
+      revision: grant.revision,
+      until: null,
+    },
+  ])
+  const off = { skill, scope: 'off' }
+  const { confirmation } = await call({ op: 'preview', ...off })
+  assert.equal((await call({ op: 'publish', ...off, confirmation })).state, 'off')
+  assert.deepEqual(await lin.cli({ op: 'discover' }), [])
+})

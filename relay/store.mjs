@@ -82,6 +82,18 @@ export class RelayStore {
     return { skills: skills.map((s) => ({ ...s, owner: member.id })) }
   }
 
+  // Both parties must still be included in the scope at the point of use.
+  visible(skill, sender, receiver) {
+    return Boolean(
+      skill &&
+        sender &&
+        receiver &&
+        (skill.until == null || skill.until > this.now()) &&
+        scopeAllowed(skill, sender.groups) &&
+        scopeAllowed(skill, receiver.groups),
+    )
+  }
+
   discover(member) {
     const skills = []
     for (const row of this.db
@@ -89,36 +101,55 @@ export class RelayStore {
       .iterate()) {
       if (!this.members.has(row.owner)) continue
       for (const skill of JSON.parse(row.skills)) {
-        if (
-          scopeAllowed(skill, member.groups) &&
-          scopeAllowed(skill, this.members.get(row.owner).groups)
-        )
+        if (this.visible(skill, member, this.members.get(row.owner)))
           skills.push({ ...skill, owner: row.owner })
       }
     }
     return { skills }
   }
 
-  // Never freeze authority in the serialized request. A changed publication or
-  // group assignment must be reflected in an offline worker's next read.
-  authorized(request) {
-    const sender = this.members.get(request.from)
-    const receiver = this.members.get(request.to)
-    if (!sender || !receiver || request.redacted) return false
+  publication(request) {
     const record = this.db.prepare('SELECT skills FROM capabilities WHERE owner=?').get(request.to)
     const skill = record && JSON.parse(record.skills).find((s) => s.id === request.skill)
-    return scopeAllowed(skill, sender.groups) && scopeAllowed(skill, receiver.groups)
+    return {
+      skill,
+      visible: this.visible(skill, this.members.get(request.from), this.members.get(request.to)),
+    }
+  }
+
+  bind(request, requestedRevision) {
+    const { skill, visible } = this.publication(request)
+    // No later grant can activate an old or previously unauthorized request.
+    // Eligibility and the type of an undisclosed skill stay on the relay.
+    request.autoEligible =
+      visible && (requestedRevision === undefined || requestedRevision === skill.revision)
+    request.requiresClaim = requestedRevision !== undefined || skill?.revision !== undefined
+    if (request.autoEligible && skill.revision) request.revision = skill.revision
+    else if (requestedRevision !== undefined) request.revision = null
+  }
+
+  access(request) {
+    const { skill, visible } = this.publication(request)
+    return {
+      authorized:
+        request.autoEligible === true &&
+        !request.redacted &&
+        visible &&
+        request.revision === skill.revision,
+      requiresClaim: request.requiresClaim || skill?.revision !== undefined,
+    }
   }
 
   project(actor, row) {
     check(row, 'not_found', 404)
     const request = JSON.parse(row.body)
-    if (actor !== request.to) return request
-    return {
-      ...request,
-      authorized: this.authorized(request),
-      fromGroups: this.members.get(request.from)?.groups ?? [],
+    if (actor === request.to) {
+      request.authorized = this.access(request).authorized
+      request.fromGroups = this.members.get(request.from)?.groups ?? []
     }
+    delete request.autoEligible
+    delete request.requiresClaim
+    return request
   }
 
   read(actor, id) {
@@ -201,28 +232,35 @@ export class RelayStore {
       .update(JSON.stringify([route, canonical(body)]))
       .digest('hex')
     return this.transact(() => {
+      const claiming = route.id && body?.action === 'start'
       const previous = this.db
         .prepare('SELECT digest,request FROM mutations WHERE actor=? AND key=?')
         .get(actor, key)
       if (previous) {
         check(previous.digest === digest, 'idempotency_conflict', 409)
-        return this.read(actor, previous.request)
+        const receipt = this.read(actor, previous.request)
+        if (claiming) receipt.claimed = false
+        return receipt
       }
       let request
       if (route.to) {
         check(this.members.has(route.to), 'not_found', 404)
         request = submit(randomUUID(), actor, route.to, body, now)
+        this.bind(request, body.revision)
       } else {
         const row = this.db
           .prepare('SELECT body FROM requests WHERE id=? AND (sender=? OR recipient=?)')
           .get(route.id, actor, actor)
         check(row, 'not_found', 404)
         const current = JSON.parse(row.body)
-        request = update(current, actor, body, this.authorized(current))
+        check(current.expiresAt > this.now(), 'closed', 409)
+        request = update(current, actor, body, this.access(current))
       }
       this.save(request, now)
       this.db.prepare('INSERT INTO mutations VALUES(?,?,?,?)').run(actor, key, digest, request.id)
-      return this.read(actor, request.id)
+      const receipt = this.read(actor, request.id)
+      if (claiming) receipt.claimed = true
+      return receipt
     })
   }
 }

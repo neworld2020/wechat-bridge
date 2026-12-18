@@ -712,3 +712,33 @@ test('asking what the objects contain uses the original private references, not 
   h.push('先别做')
   assert.equal((await result).decision, 'cancel')
 })
+
+test('a native WANDS approval shows concrete recipient, fields and contact scope', async (t) => {
+  const { db, begin, previews, push } = fixture(t)
+  db.queue('owner').take()
+  const cmd = {
+    op: 'request',
+    to: 'song',
+    skill: 'experiment.status',
+    args: { runId: '6-332-main', version: 'v1' },
+    text: '查询进度。',
+    allowContact: false,
+  }
+  const { result } = await begin({
+    id: 55,
+    method: 'mcpServer/elicitation/request',
+    params: {
+      serverName: 'wands_bridge',
+      message: 'Allow tool?',
+      mode: 'form',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: { tool_name: 'wands_collaboration', tool_params: JSON.stringify(cmd) },
+    },
+  })
+  assert.match(previews[0].answer, /发起协作委托/)
+  assert.match(previews[0].answer, /接收成员 song/)
+  assert.match(previews[0].answer, /6-332-main/)
+  assert.match(previews[0].answer, /不打扰本人/)
+  push('同意')
+  assert.equal((await result).action, 'accept')
+})

@@ -5,3 +5,8 @@ node_modules/
 *.wav
 account.json
 .env
+
+collaboration.json
+relay.local.json
+*.sock
+*.secret.json

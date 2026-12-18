@@ -1,0 +1,15 @@
+[
+  {
+    "runId": "6-332-main",
+    "version": "v1",
+    "status": "completed",
+    "finishedAt": "2026-12-17T23:10:00+08:00",
+    "p90": 1.76,
+    "unit": "m"
+  },
+  {
+    "runId": "6-332-calibration",
+    "version": "v1",
+    "status": "running"
+  }
+]

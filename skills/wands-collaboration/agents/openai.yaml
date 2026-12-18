@@ -1,0 +1,4 @@
+interface:
+  display_name: "WANDS 协作"
+  short_description: "在工作对话中发现实验室共享技能、发起委托并跟进处理结果"
+  default_prompt: "使用 $wands-collaboration 查找能帮我完成这项工作的实验室共享能力。"

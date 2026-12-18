@@ -1,9 +1,22 @@
 {
   "name": "wands-bridge-codex",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "type": "module",
-  "engines": {"node": ">=22.14.0"},
-  "scripts": {"start": "node server.mjs", "test": "node --test test/*.test.mjs", "eval:dialogue": "node test/eval-dialogue.mjs"},
-  "dependencies": {"qrcode-generator": "2.0.4", "silk-wasm": "3.7.1"}
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "eval:dialogue": "node test/eval-dialogue.mjs",
+    "relay": "node relay/server.mjs",
+    "worker": "node bin/worker.mjs",
+    "collab": "node skills/wands-collaboration/scripts/client.mjs",
+    "demo": "node bin/demo.mjs"
+  },
+  "dependencies": {
+    "qrcode-generator": "2.0.4",
+    "silk-wasm": "3.7.1"
+  }
 }

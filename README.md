@@ -1,6 +1,80 @@
-# WANDS-Bridge-Codex 0.12
+# WANDS-Bridge-Codex 0.13
 
 微信 ClawBot → 本机 Web 收件箱 → Codex → 原微信私聊。只将已配对用户新收到的私聊文字和微信提供的语音转写交给 Codex。最终文字回答会自动发回同一用户，也显示在收件箱和 Codex 中。没有命令解析或独立语音识别。斜杠开头的文字也按普通文字处理。
+
+## WANDS 跨人协作
+
+把实验室的中转服务接到每个人自己的工作 Agent。双方在各自的对话中找人、查询已共享的技能、留言、回答问题、一次性授权、撤回和查看结果。微信可以作为本人对话入口。网页没有协作收件箱和审批按钮。未配置协作时不启动协作服务，不发布技能。
+
+### 先试一次
+
+在仓库根目录使用 Node.js 22.14 或更新版本运行。演示只在本机创建临时身份、SQLite 和周报副本，无需微信、浏览器或真实成员账号。
+
+```sh
+npm ci
+npm run demo
+npm test
+```
+
+小林查实验进度和 P90，进度自动写入周报草稿。P90 等小宋决定。小宋可私下查看、对外询问用途、得到补充后只许可这一次。小林重启后收到结果，草稿仅追加一次。演示的意图判断默认使用固定响应。已登录 Codex 时可用 `npm run demo -- --model` 试一次真实语义判断。
+
+### 首次接入
+
+1. 管理员按[Relay 说明](relay/README.md)部署私有中转，邀请成员，为每个身份配置独立凭据或 WANDS 个人登录验证。跨机连接使用 HTTPS。每个身份指定一个执行端，无需让个人电脑监听公网端口。
+2. 在工作 Agent 所在机器安装[协作技能](skills/wands-collaboration/SKILL.md)。Codex 默认目录下没有同名技能时，可在仓库根目录执行以下命令。重新载入技能后即可使用。已绑定的微信工作会话由 Bridge 自动加载 MCP。其他工作端也可以调用相同的[工具协议](skills/wands-collaboration/references/protocol.md)。
+
+   ```sh
+   mkdir -p "$HOME/.codex/skills"
+   test -e "$HOME/.codex/skills/wands-collaboration" || cp -R skills/wands-collaboration "$HOME/.codex/skills/"
+   ```
+
+3. 在仓库外将本机参数存入只有本人可读的私有文件，如 `~/.wands-device.json`。只需要前三项就能接收留言、发起和跟进委托。以下是格式示例，地址、身份和密钥需要分别替换。仅在本机调试时可用 `http://127.0.0.1:17327`。
+
+   ```json
+   {
+     "url": "https://relay.example.org",
+     "member": "song",
+     "token": "本机设备凭据或个人验证令牌",
+     "experimentsFile": "/absolute/path/to/shareable-runs.json",
+     "reportDir": "/absolute/path/to/local-drafts",
+     "wandsURL": "https://wands.example.org/api/",
+     "notifyBark": false
+   }
+   ```
+
+   实验汇总文件、发起方草稿目录和 WANDS 公开接口按需配置。详见[示例数据、输出字段与限制](examples/README.md)。不要在聊天或仓库中存放真实密钥。默认本机配置文件为 `~/Library/Application Support/WANDS-Bridge-Codex/collaboration.json`，权限 0600。下列两种启动方式选一种。
+
+4. **与已配对微信共用 Bridge**。在没有进行中的任务时运行以下命令。配置程序通过中转验证本机身份，将当前微信绑定写入本机配置，重启生效。每次重新配对导致身份或凭据改变时需重新绑定。可沿用既有 Bark 配置，协作提醒另需 `notifyBark` 为 true，只发更新数量。
+
+   ```sh
+   chmod 600 "$HOME/.wands-device.json"
+   node bin/configure.mjs --bind-wechat < "$HOME/.wands-device.json" &&
+     ./停止接收.command && ./打开收件箱.command --no-open
+   ```
+
+   **只用工作 Agent**。无需微信和网页，保持独立进程运行即可。自定义本地目录时，配置、独立进程和工作 Agent 的客户端都要设置相同的 `WANDS_BRIDGE_HOME`。
+
+   ```sh
+   chmod 600 "$HOME/.wands-device.json"
+   node bin/configure.mjs < "$HOME/.wands-device.json" && npm run worker
+   ```
+
+### 工具与原生许可
+
+已绑定的微信主会话由 Bridge 按次加载本仓库的 [MCP 适配器](skills/wands-collaboration/scripts/mcp.mjs)，不修改全局 Codex 设置。路由、摘要和审批判断使用的临时会话不会通过 Bridge 加载它。桌面 Agent 若能访问本机套接字，可以直接用技能附带的客户端。只读沙箱可能阻止脚本连接套接字，需要在该工作端接入 stdio MCP。启动程序使用本机 Node.js 绝对路径，唯一参数填已安装的 `wands-collaboration/scripts/mcp.mjs` 绝对路径。密钥留在 Bridge，不写入 MCP 配置。
+
+- `wands_lookup` 只提供身份、成员、目录、委托、共享范围和预览等查询，拒绝提交操作。
+- `wands_collaboration` 可提交或跟进委托、同步、管理后续动作和共享范围。Codex 自行决定是否发起原生权限申请。接到申请时，Bridge 会尽可能展示目标、参数、打扰范围及本机后续动作。原生许可和接收人是否提供资料分开处理。没有交互式审批通道的客户端可能无法完成需确认的请求。
+
+### 日常只和工作 Agent 说话
+
+- 「小宋那边能查哪些实验结果？先别打扰他。」只查目录。未共享的项目不会出现在回复中。
+- 「帮我查 6-332-main v1 的进度和 P90，可以问小宋本人。两项都补到 weekly.md，先别发。」按授权拆成两个委托。补写仅适用于明确要求的已有 Markdown 草稿。
+- 「他是要原始数据吗？」只向本人解释。「问问他用在哪里」才对外追问。「只给他这一次」仅处理当前事项。
+- 「报告我自己改」只停本地补写。「不用问了」还撤回尚未结束的委托。
+- 「看看小林能查我的哪些数据」「把实验进度开放给定位组到月底」「暂停共享 P90」。扩大范围前先预览受众。首次配置技能全部关闭。
+
+[状态机、并发冲突和故障恢复](docs/collaboration.md)详述权限、消息焦点和草稿续写之间的关系。本机工具仅监听用户目录中的 Unix 套接字，信任同一系统账号下的程序。暂停微信不会暂停已经配置的协作进程。彻底停用前可先在对话中关闭共享，再停止该进程并移走本机 collaboration.json。已交付的结果无法收回。
 
 ## 在微信里回答 Codex 的审批
 
@@ -32,7 +106,7 @@
 - 只使用当前私聊消息附带的回复凭据。收件人由本机配对信息决定，消息正文和模型均不能指定收件人。普通聊天只发送 Codex 成功完成的最终回答。原生审批请求和处理结果也会发回原私聊。不会转发 Codex 的中间推理、错误详情、附件，也不会主动发起对话或补发升级前的回答。
 - 每条消息独立记录回传状态。收件箱的“微信接口已接收”表示接口返回成功，不代表手机已读。长回答按顺序分段，每段最多 4000 个 UTF-8 字节。部分分段可能先于后续错误送达。
 - 缺少凭据、重新配对或微信拒绝回复时，回答保留在网页。若请求超时、暂停或重启导致结果未知，不会自动重发。回复凭据保存在本机数据库中，不传入 Codex 或网页，处理完成后清空该字段。
-- 需要停止自动回复时，点击网页上的“暂停接收”。暂停会同时停止接收和后续任务，已经发出的请求无法撤回。
+- 需要停止自动回复时，点击网页上的“暂停接收”。暂停会同时停止微信接收和微信后续任务，已经发出的请求无法撤回。
 
 ## Bark 备用通知（可选）
 

@@ -1,3 +1,5 @@
+import { startAgentService } from './lib/agent-service.mjs'
+import { createFocus } from './lib/focus.mjs'
 import { barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
 import { nativeApprovals } from './lib/approvals.mjs'
@@ -8,7 +10,7 @@ import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { load, save, Inbox } from './lib/store.mjs'
+import { load, save, Inbox, root } from './lib/store.mjs'
 import { Login, receive, deliveryWorker } from './lib/weixin.mjs'
 import { worker } from './lib/media.mjs'
 
@@ -32,6 +34,11 @@ const changed = () => {
   version++
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
+// This listener continues to receive work even when WeChat is stopped.
+const agentService = await startAgentService(root, () => account).catch(() => {
+  console.error('协作服务未启动，请检查本机配置或套接字。')
+  return null
+})
 function stop() {
   controller?.abort()
   state.phase = 'paused'
@@ -46,14 +53,15 @@ function start() {
   const sig = controller.signal
   const download = worker(db, sig, changed)
   fallback = fallbackWorker(db, account, sig, changed)
-  const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled })
-  catchup = catchupWorker(db, account, sig, changed, fallback.settled)
+  const focus = createFocus(db, account, sig, agentService?.forWeChat(account))
+  const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
+  catchup = catchupWorker(db, account, sig, changed, fallback.settled, undefined, focus)
   const dispatch = dispatcher(
     db,
     account.userID,
     sig,
     changed,
-    catchup.wrap(managedChat(db, account.userID, { approvals })),
+    catchup.wrap(managedChat(db, account.userID, { approvals, collaboration: Boolean(focus) })),
     deliveryWorker(db, account, sig, changed, undefined, catchup.settled, catchup.afterAccepted),
   )
   runner = () => {
@@ -109,6 +117,12 @@ const login = new Login((a) => {
 function status() {
   return {
     version,
+    release: '0.13.0',
+    collaboration: agentService
+      ? agentService.forWeChat(account)
+        ? 'bound'
+        : 'standalone'
+      : 'inactive',
     phase: state.phase,
     error: state.error,
     lastOK: state.lastOK,
@@ -286,16 +300,17 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.12', origin)
+  console.log('WANDS Bridge v0.13', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')
 }, 20000).unref()
 for (const signal of ['SIGTERM', 'SIGINT'])
-  process.on(signal, () => {
+  process.once(signal, async () => {
     controller?.abort()
     login.cancel()
     db?.sql.close()
     server.close()
+    await agentService?.close()
     process.exit(0)
   })

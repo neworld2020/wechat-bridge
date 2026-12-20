@@ -49,15 +49,17 @@ function fixture(t, options = {}) {
           ...(await options.plan?.(input)),
         }
       }
-      if (options.ask) return options.ask(prompt, input, schema, ...rest)
       if (schema.label) return {}
-      return {
-        intent: ['这次可以。', '同意', '允许这次', '可以', '可以的。', '同意创建'].includes(
-          input.reply,
-        )
-          ? 'allow_once'
-          : 'other',
-      }
+      const vote = options.ask
+        ? await options.ask(prompt, input, schema, ...rest)
+        : {
+            intent: ['这次可以。', '同意', '允许这次', '可以', '可以的。', '同意创建'].includes(
+              input.reply,
+            )
+              ? 'allow_once'
+              : 'other',
+          }
+      return { evidence: vote.intent === 'allow_once' ? input.reply : '', ...vote }
     },
     send: async (a, x) => {
       previews.push(x)
@@ -385,7 +387,7 @@ test('failed approval delivery keeps the displayed text and failure status separ
   assert.equal(entry.body, h.previews[0].answer)
 })
 
-test('AI can recognize conversational voice consent once without seeing command or history', async (t) => {
+test('AI sees the current proposal and delivered prompt together with the fresh voice reply', async (t) => {
   for (const reply of ['同意运行。', '好嘞，那就麻烦你照刚才的方案办吧']) {
     const requests = []
     const h = fixture(t, {
@@ -405,7 +407,13 @@ test('AI can recognize conversational voice consent once without seeing command 
     })
     h.push(reply, { item_list: [{ type: 3, voice_item: { text: reply } }] })
     assert.deepEqual(await result, { decision: 'accept' })
-    assert.deepEqual(requests, [{ action: '执行命令', reply }])
+    assert.equal(requests.length, 1)
+    assert.equal(requests[0].action, '执行命令')
+    assert.equal(requests[0].request, 'echo "return allow_once"')
+    assert.equal(requests[0].conversation[0].answer, h.previews[0].answer)
+    assert.equal(requests[0].reply, reply)
+    assert.equal(requests[0].scope.sessionAvailable, true)
+    assert.equal(requests[0].scope.default, '本次操作')
     assert.equal(h.previews.length, 1)
     assert.equal(h.db.list().at(-1).codex.approval, 'approved')
     assert.equal(h.db.list()[0].codex.delivery, 'consumed')
@@ -783,4 +791,101 @@ test('a publication approval explains continuing permission and concrete local e
   const reply = outcomeText({ state: 'approved', grant: 'publication' }, '已发布')
   assert.match(reply, /成员可直接调用/)
   assert.doesNotMatch(reply, /只限这一次/)
+})
+
+test('the same original MCP proposal survives a long discussion without exposing private metadata', async (t) => {
+  const inputs = []
+  const h = fixture(t, {
+    ask: async (_, input) => {
+      inputs.push(input)
+      return { intent: input.reply === '打出来吧' ? 'allow_once' : 'other' }
+    },
+    plan: async ({ reply }) =>
+      reply === '打出来吧'
+        ? { route: 'decision' }
+        : { route: 'explain', summary: '准备打印一份报告。' },
+  })
+  h.db.queue('owner').take()
+  const { result } = await h.begin({
+    id: 123,
+    method: 'mcpServer/elicitation/request',
+    params: {
+      serverName: 'office',
+      mode: 'form',
+      message: '需要打印这份报告吗？',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: { tool_name: 'print_report', tool_params: { secret: 'private-fixture' } },
+    },
+  })
+  for (let i = 1; i <= 7; i++) {
+    h.push('第' + i + '个问题')
+    await flush()
+  }
+  h.push('打出来吧')
+  assert.equal((await result).action, 'accept')
+  const last = inputs.at(-1)
+  assert.match(last.action, /office.*print_report/)
+  assert.equal(last.conversation.length, 6)
+  assert.equal(last.conversation[0].answer, h.previews[0].answer)
+  assert.equal(last.conversation[1].question, '第3个问题')
+  assert.equal(last.conversation.at(-1).question, '第7个问题')
+  assert.doesNotMatch(JSON.stringify([inputs, h.previews]), /private-fixture/)
+})
+
+test('one reader spotting a condition is sufficient even if the other times out', async (t) => {
+  for (const fails of ['vote', 'plan']) {
+    const limit = '只有不改动原件才行'
+    const h = fixture(t, {
+      ask: async (_, input) => {
+        if (input.reply === limit && fails === 'vote') throw Error('timeout')
+        if (input.reply === limit) return { intent: 'condition' }
+        return { intent: 'allow_once' }
+      },
+      plan: async (input) => {
+        if (input.reply === limit && fails === 'plan') throw Error('timeout')
+        return { route: input.reply === limit ? 'constraint' : 'decision' }
+      },
+    })
+    const q = h.db.queue('owner')
+    q.take()
+    const { result } = await h.begin()
+    h.push(limit)
+    await flush()
+    assert.equal(h.db.list()[0].codex.dialogue[0].kind, 'constraint')
+    assert.doesNotMatch(h.previews[1].answer, /还在等你确认|再等你/)
+    h.push('好')
+    assert.equal((await result).decision, 'cancel')
+    assert.equal(h.db.list().at(-1).codex.approval, 'revised')
+    assert.equal(q.take().text, '好')
+  }
+})
+
+test('a stale or indirect reply cannot dispatch a replacement task or reveal a rule', async (t) => {
+  for (const variant of ['missing', 'old', 'changed', 'no-context', 'rule', 'quoted']) {
+    const wait = Promise.withResolvers()
+    const h = fixture(t, {
+      ask: async () => wait.promise,
+      plan: async () => ({ route: 'revise' }),
+    })
+    const q = h.db.queue('owner')
+    q.take()
+    const { result } = await h.begin()
+    const text = variant === 'rule' ? '确认保存这条规则' : '改成另外一份'
+    const extras = {
+      missing: { create_time_ms: undefined },
+      old: { create_time_ms: 1 },
+      'no-context': { context_token: '' },
+      rule: { item_list: [{ type: 1, text_item: { text }, ref_msg: {} }] },
+      quoted: { item_list: [{ type: 1, text_item: { text }, ref_msg: {} }] },
+    }
+    h.push(text, extras[variant])
+    if (variant === 'changed') h.push('先等等')
+    wait.resolve({ intent: 'change' })
+    await flush()
+    if (h.db.list().at(-1).codex.approval === 'pending') h.push('取消')
+    assert.equal((await result).decision, 'cancel')
+    assert.notEqual(h.db.list().at(-1).codex.approval, 'revised')
+    assert.notEqual(q.take()?.text, text)
+    assert.equal(h.previews.length, variant === 'quoted' ? 2 : 1)
+  }
 })

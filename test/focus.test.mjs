@@ -56,7 +56,7 @@ function fixture(t, options = {}) {
     const focus = createFocus(db, account, sig, options.collaboration || collaboration, {
       now: () => tick,
       ask: async (_prompt, input) => {
-        if (options.target) return options.target(input.reply)
+        if (options.target) return options.target(input.reply, input)
         return {
           target: input.reply.includes('阿林')
             ? 'collaboration'
@@ -77,7 +77,7 @@ function fixture(t, options = {}) {
           plans.push(input)
           return { route: 'decision', focus: 'operation', references: [], summary: '' }
         }
-        return { intent: 'allow_once' }
+        return { intent: 'allow_once', evidence: input.reply }
       },
     })
     const wake = catchupWorker(
@@ -300,6 +300,24 @@ test('an ambiguous response and collaboration asides never vote or renew a pendi
   assert.equal(h.plans.length, 1)
   assert.doesNotMatch(JSON.stringify(h.plans), /阿林|已回应协作问题/)
   assert.equal(h.db.list().filter((m) => m.codex.status === 'approval').length, 3)
+})
+
+test('a competing target is resolved against the actual delivered proposal', async (t) => {
+  let shown
+  const h = fixture(t, {
+    target: (reply, input) => {
+      shown = input.native
+      return { target: 'native' }
+    },
+  })
+  const { result } = await h.begin()
+  h.push('查看当前工作目录吧')
+  assert.deepEqual(await result, { decision: 'accept' })
+  assert.equal(shown.action, '执行命令')
+  assert.equal(shown.request, h.messages[0])
+  assert.match(shown.request, /pwd/)
+  assert.ok(!JSON.stringify(shown).includes('mock'))
+  assert.deepEqual(h.actions, [])
 })
 
 test('failed or invalid routing under contention never falls through into an approval', async (t) => {

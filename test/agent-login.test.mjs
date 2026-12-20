@@ -29,11 +29,10 @@ function setup(t, { launchPage } = {}) {
   )
   const job = db.queue('owner').take()
   let time = 0,
-    phase = 'disconnected',
-    bound = false
+    phase = 'disconnected'
   const collaboration = {
     view: () => ({ phase, name: '小林' }),
-    service: { forWeChat: () => bound, call: () => ['demo'] },
+    service: { call: () => ['demo'] },
   }
   const pages = [],
     notices = []
@@ -63,11 +62,11 @@ function setup(t, { launchPage } = {}) {
     pages,
     notices,
     context,
+    collaboration,
     request,
     expire: () => (time += 181000),
-    change: (p, b = false) => {
+    change: (p) => {
       phase = p
-      bound = b
       login.check()
     },
   }
@@ -81,7 +80,7 @@ test('only one browser, explicit rejection and timeout invalidate even a previou
   const args = { authorization: pages[0] }
   const grant = login.permit('login', args)
   assert.throws(() => login.permit('bind', args))
-  assert.equal(login.inspect(pages[0], true).phase, 'cancelled')
+  assert.equal(login.inspect(pages[0], { cancel: true }).phase, 'cancelled')
   assert.deepEqual(await wait, await duplicate)
   assert.throws(() => login.committing(grant))
   assert.throws(() => login.permit('login', args))
@@ -95,46 +94,59 @@ test('only one browser, explicit rejection and timeout invalidate even a previou
   assert.throws(() => login.permit('login', { authorization: pages[2] }))
 })
 
-test('desktop session authorizes only the desktop until the running WeChat owner explicitly binds', async (t) => {
-  const { login, request, ctrl, pages, job, change, context, notices } = setup(t)
+test('the desktop session never binds a channel, consent is limited to the current conversation and service', async (t) => {
+  const { login, request, ctrl, pages, job, change, notices, context, collaboration } = setup(t)
   change('online')
   assert.equal((await request()).authorized, true)
   assert.equal(pages.length, 0)
   let turn
+  job.topic = 45
   await login.withTurn(job, ctrl.signal, async () => {
     turn = job.collaboration.turn
-    assert.equal((await login.call({ op: 'access' }, turn)).phase, 'unbound')
+    assert.equal((await login.call({ op: 'access' }, turn)).phase, 'consent')
     await assert.rejects(login.call({ op: 'members' }, turn))
     const wait = request(turn)
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(notices.length, 1)
-    assert.doesNotMatch(notices[0], /secret-|private-|127\.0\.0\.1/)
+    assert.doesNotMatch(notices[0], /secret-|private-|127\.0\.0\.1|绑定/)
     const id = pages[0]
-    assert.equal(login.inspect(id).action, 'bind')
-    assert.throws(() => login.permit('login', { authorization: id, bindWeChat: true }))
-    const grant = login.permit('bind', { authorization: id })
-    login.committing(grant)
-    change('connecting')
-    context.revision = 'new'
-    login.committed(grant)
-    assert.equal(login.inspect(id, true).submitted, true)
-    change('online', true)
+    assert.equal(login.inspect(id).action, 'approve')
+    assert.equal(login.inspect(id).scoped, true)
+    assert.throws(() => login.permit('login', { authorization: id }))
+    assert.equal(login.inspect('unknown', { approve: true }).phase, 'changed')
+    await assert.rejects(login.call({ op: 'members' }, turn))
+    assert.equal(login.inspect(id, { approve: true }).phase, 'authorized')
     assert.equal((await wait).authorized, true)
     assert.deepEqual(await login.call({ op: 'members' }, turn), ['demo'])
-    assert.throws(() => login.permit('bind', { authorization: id }))
   })
   await assert.rejects(login.call({ op: 'members' }, turn))
   await assert.rejects(login.call({ op: 'members' }))
+  const check = async (topic, signal, expected) => {
+    const next = { ...job, topic }
+    await login.withTurn(next, signal, async () => {
+      const access = await login.call({ op: 'access' }, next.collaboration.turn)
+      assert.equal(access.authorized, expected)
+    })
+  }
+  await check(45, ctrl.signal, true)
+  await check(46, ctrl.signal, false)
+  await check(45, new AbortController().signal, false)
+  change('disconnected')
+  collaboration.service = { call: () => ['new identity'] }
+  change('online')
+  await check(45, ctrl.signal, false)
+  assert.equal(login.allows(ctrl.signal, 46), false)
+  context.revision = 'changed'
+  assert.equal(login.inspect(pages[0], { approve: true }).phase, 'changed')
 })
-
 test('a different WeChat pairing or revision cannot consume the pending authorization', async (t) => {
   const { login, request, ctrl, pages, job, context } = setup(t)
   await login.withTurn(job, ctrl.signal, async () => {
     const ref = job.collaboration.turn
     const waiting = request(ref)
     assert.equal((await request()).phase, 'busy')
-    assert.throws(() => login.permit('login', { authorization: pages[0], bindWeChat: false }))
-    const args = { authorization: pages[0], bindWeChat: true }
+    assert.equal(login.inspect(pages[0], { approve: true }).phase, 'waiting')
+    const args = { authorization: pages[0] }
     const grant = login.permit('login', args)
     context.account.token = 'new-connection'
     assert.throws(() => login.committing(grant))

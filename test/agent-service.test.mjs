@@ -17,7 +17,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { startAgentService } from '../lib/agent-service.mjs'
+import { configAt, startAgentService } from '../lib/agent-service.mjs'
 import { sessionKey } from '../lib/store.mjs'
 import { createRelay } from '../relay/server.mjs'
 import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
@@ -75,7 +75,7 @@ async function setup(t) {
       return result
     }
     async function service() {
-      const svc = await startAgentService(dir, () => account)
+      const svc = await startAgentService(dir)
       assert.ok(svc)
       active.add(svc.close)
       return {
@@ -188,10 +188,10 @@ test('setup verifies the relay identity before persisting private configuration'
   await song.configure({}, ['--bind-wechat'], 1)
   assert.equal(existsSync(lin.config), false)
   assert.equal(existsSync(song.config), false)
-  await lin.configure({ wechatBinding: sessionKey(account) })
+  await lin.configure({ wechatBinding: sessionKey(account), bindWeChat: true, notifyBark: true })
   assert.equal(statSync(lin.config).mode & 0o777, 0o600)
   const saved = readFileSync(lin.config, 'utf8')
-  assert.equal(JSON.parse(saved).wechatBinding, undefined)
+  assert.doesNotMatch(saved, /wechatBinding|bindWeChat|notifyBark/)
   await lin.configure({ member: 'song' }, [], 1)
   assert.equal(readFileSync(lin.config, 'utf8'), saved)
   chmodSync(lin.config, 0o644)
@@ -222,7 +222,7 @@ test('a token for another identity cannot sync or submit through the local socke
   assert.deepEqual(await song.call({ op: 'list' }), [])
 })
 
-test('an unbound socket works for the CLI only, rejects duplicate launches and preserves other files', async (t) => {
+test('the CLI socket rejects duplicate launches and preserves other files', async (t) => {
   const [lin] = await setup(t)
   await lin.configure()
   writeFileSync(lin.socket, 'keep')
@@ -230,7 +230,6 @@ test('an unbound socket works for the CLI only, rejects duplicate launches and p
   assert.equal(readFileSync(lin.socket, 'utf8'), 'keep')
   rmSync(lin.socket)
   const svc = await lin.service()
-  assert.equal(svc.forWeChat(account), undefined)
   assert.equal(statSync(lin.socket).mode & 0o777, 0o600)
   await assert.rejects(startAgentService(lin.dir), /已有协作服务/)
   assert.deepEqual(await lin.cli({ op: 'members', query: '小宋' }), [
@@ -252,24 +251,22 @@ test('an unbound socket works for the CLI only, rejects duplicate launches and p
   await lin.run(client, { op: 'status' }, [], 1)
 })
 
-test('an explicitly paired CLI identity only accepts its exact WeChat session', async (t) => {
+test('legacy pairing options cannot authorize WeChat or overwrite a custom configuration', async (t) => {
   const [lin] = await setup(t)
-  mkdirSync(lin.dir, { recursive: true, mode: 0o700 })
+  await lin.configure({ skillRoots: [] })
   writeFileSync(join(lin.dir, 'account.json'), JSON.stringify(account), { mode: 0o600 })
-  await lin.configure({}, ['--bind-wechat'])
-  const saved = readFileSync(lin.config, 'utf8')
-  assert.equal(JSON.parse(saved).wechatBinding, sessionKey(account))
-  assert(!saved.includes(account.token))
+  const clean = configAt(lin.dir)
+  const legacy = JSON.stringify({ ...clean, wechatBinding: sessionKey(account), notifyBark: true })
+  writeFileSync(lin.config, legacy)
+  await lin.configure({}, ['--bind-wechat'], 1)
+  assert.equal(readFileSync(lin.config, 'utf8'), legacy)
+  assert.deepEqual(configAt(lin.dir), clean)
   const svc = await lin.service()
-  assert.equal(svc.forWeChat({ ...account }).hasPending(), false)
-  assert.equal(svc.forWeChat(null), undefined)
-  for (const field of ['botID', 'userID', 'token']) {
-    assert.equal(svc.forWeChat({ ...account, [field]: 'changed' }), undefined)
-  }
+  assert.equal(svc.forWeChat, undefined)
+  assert.equal((await svc.call({ op: 'status' })).member, 'lin')
+  assert.equal(typeof svc.chat.hasPending, 'function')
   await svc.close()
-  await lin.configure()
-  const unbound = await lin.service()
-  assert.equal(unbound.forWeChat(account), undefined)
+  assert.equal(readFileSync(lin.config, 'utf8'), legacy)
 })
 
 test('two real command-line clients complete an owner decision, recover a killed worker and keep the receipt', async (t) => {

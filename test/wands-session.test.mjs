@@ -27,7 +27,6 @@ const config = {
   member: user.id,
   name: user.name,
   wands: { refreshToken: 'private-original' },
-  wechatBinding: 'fixture-session',
   skillRoots: [],
 }
 const ok = (data) => Response.json(data)
@@ -140,10 +139,16 @@ test('no transmission to alternate authorities, through redirects, or on ambiguo
   assert.equal(h.events.length, 0)
 })
 
-test('restart serializes simultaneous renewals and preserves owner settings while rotating only refresh credentials', async (t) => {
+test('restart serializes renewals and keeps updated settings while dropping retired WeChat fields', async (t) => {
   const h = fixture(t)
+  h.save({ ...config, wechatBinding: 'fixture-session', notifyBark: true })
   const client = h.open((url) => {
-    if (url === me) h.save({ ...h.load(), notifyBark: true })
+    if (url === me) {
+      const checkpoint = h.load()
+      assert.equal(checkpoint.wechatBinding, undefined)
+      assert.equal(checkpoint.notifyBark, undefined)
+      h.save({ ...checkpoint, skillRoots: ['custom'], wechatBinding: 'stale', notifyBark: true })
+    }
   })
   await Promise.all([client('members'), client('requests'), client('capabilities')])
   assert.deepEqual(
@@ -158,7 +163,7 @@ test('restart serializes simultaneous renewals and preserves owner settings whil
   }
   assert.deepEqual(h.load(), {
     ...config,
-    notifyBark: true,
+    skillRoots: ['custom'],
     wands: { refreshToken: 'private-refresh-1' },
   })
   assert.equal(statSync(h.path).mode & 0o777, 0o600)
@@ -213,7 +218,7 @@ test('refresh never restores a logged-out account or overwrites a changed sessio
     null,
     { ...config, member: '22222222-3333-4444-aaaa-bbbbbbbbbbbb' },
     { ...config, wands: { refreshToken: 'private-new' } },
-    { ...config, wechatBinding: 'other' },
+    { ...config, token: 'other' },
   ]) {
     const h = fixture(t)
     const client = h.open((url) => {

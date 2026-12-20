@@ -23,31 +23,11 @@ body {
 .back:focus-visible {
   color: var(--wands-auth-primary);
 }
-.binding {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 14px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.binding input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--wands-auth-primary);
-}
-.binding:has(input:disabled) {
-  cursor: default;
-}
 #authorizationResult .wands-auth__heading {
   margin-bottom: 0;
 }
-.wands-auth__form .wands-auth__notice {
-  order: 1;
-}
-.wands-auth__form .wands-auth__submit {
-  order: 2;
+.wands-auth__heading {
+  overflow-wrap: anywhere;
 }
 @media (max-width: 640px) {
   .back {

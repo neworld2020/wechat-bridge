@@ -11,7 +11,6 @@ const labels = {
     title: '登录 WANDS Bridge',
     subtitle: '使用在组成员的个人 WANDS 账号登录。',
     expired: '登录已失效，请使用原来的个人账号重新登录。',
-    bind: '绑定当前微信',
     back: '返回收件箱',
     failed: '暂时无法连接，请稍后重试。',
     invalid: 'WANDS 邮箱或密码不正确。',
@@ -19,18 +18,21 @@ const labels = {
     language: '语言',
     grant: '登录并授权',
     permission: '登录后，工作 Agent 可使用本机的 WANDS 协作功能。密码不会发给 Agent。',
-    required: '要从微信继续，需绑定当前微信',
-    confirm: '绑定并授权',
+    scopedPermission:
+      '本次仅授权当前工作 Agent 对话使用 WANDS 协作权限，退出登录或重启 Bridge 后失效。密码不会发给 Agent。',
+    confirm: '授权并继续',
     cancel: '取消授权',
-    bindTitle: '授权微信协作',
-    bindIntro: '绑定后，你可以通过下方微信让工作 Agent 使用此 WANDS 账号进行协作。',
+    approveTitle: '授权当前对话',
+    approveIntro: (name) =>
+      '允许当前工作 Agent 对话使用 ' +
+      (name || '当前账号') +
+      ' 的 WANDS 协作权限，退出登录或重启 Bridge 后失效。',
     result: {
       waiting: ['正在连接 WANDS', '正在确认协作连接，请稍候。'],
       authorized: ['已授权工作 Agent', '可以关闭此页，回到 Agent 继续。无需重复发送原来的请求。'],
       cancelled: ['已取消授权', '可以关闭此页。需要时再让 Agent 发起授权。'],
       expired: ['授权请求已过期', '请回到 Agent 重新发起授权。'],
       changed: ['授权请求已失效', '连接或账号已变化，请回到 Agent 重新发起授权。'],
-      unbound: ['微信尚未绑定', '要通过微信继续，请让 Agent 重新发起绑定。'],
       offline: ['协作服务暂时离线', '请检查网络，稍后回到 Agent 查看连接状态。'],
       failed: ['未能确认授权', '请刷新页面重试，或回到 Agent 查看连接状态。'],
     },
@@ -39,7 +41,6 @@ const labels = {
     title: '登入 WANDS Bridge',
     subtitle: '請使用在組成員的個人 WANDS 帳戶登入。',
     expired: '登入已失效，請使用原來的個人帳戶重新登入。',
-    bind: '綁定目前的微信',
     back: '返回收件箱',
     failed: '暫時無法連線，請稍後重試。',
     invalid: 'WANDS 電郵或密碼不正確。',
@@ -47,18 +48,21 @@ const labels = {
     language: '語言',
     grant: '登入並授權',
     permission: '登入後，工作 Agent 可使用本機的 WANDS 協作功能。密碼不會傳給 Agent。',
-    required: '要從微信繼續，需綁定目前的微信',
-    confirm: '綁定並授權',
+    scopedPermission:
+      '本次僅授權目前的工作 Agent 對話使用 WANDS 協作權限，登出或重新啟動 Bridge 後失效。密碼不會傳給 Agent。',
+    confirm: '授權並繼續',
     cancel: '取消授權',
-    bindTitle: '授權微信協作',
-    bindIntro: '綁定後，你可以透過下方微信讓工作 Agent 使用此 WANDS 帳戶進行協作。',
+    approveTitle: '授權目前的對話',
+    approveIntro: (name) =>
+      '允許目前的工作 Agent 對話使用 ' +
+      (name || '目前帳戶') +
+      ' 的 WANDS 協作權限，登出或重新啟動 Bridge 後失效。',
     result: {
       waiting: ['正在連接 WANDS', '正在確認協作連線，請稍候。'],
       authorized: ['已授權工作 Agent', '可以關閉此頁，回到 Agent 繼續。無需重複傳送原來的請求。'],
       cancelled: ['已取消授權', '可以關閉此頁。需要時再讓 Agent 發起授權。'],
       expired: ['授權請求已過期', '請回到 Agent 重新發起授權。'],
       changed: ['授權請求已失效', '連線或帳戶已變更，請回到 Agent 重新發起授權。'],
-      unbound: ['微信尚未綁定', '要透過微信繼續，請讓 Agent 重新發起綁定。'],
       offline: ['協作服務暫時離線', '請檢查網絡，稍後回到 Agent 查看連線狀態。'],
       failed: ['未能確認授權', '請重新整理頁面，或回到 Agent 查看連線狀態。'],
     },
@@ -67,7 +71,6 @@ const labels = {
     title: 'Sign in to WANDS Bridge',
     subtitle: 'Use your personal WANDS account as an active member.',
     expired: 'Your session expired. Sign in with your original account.',
-    bind: 'Link this WeChat account',
     back: 'Back to inbox',
     failed: 'Unable to connect. Please try again later.',
     invalid: 'Incorrect WANDS email or password.',
@@ -76,12 +79,15 @@ const labels = {
     grant: 'Sign in and authorize',
     permission:
       'Your work agent will be able to use WANDS collaboration on this Mac. Your password stays private.',
-    required: 'Link WeChat to continue there',
-    confirm: 'Link and authorize',
+    scopedPermission:
+      'Only this work agent conversation will get WANDS collaboration access. Access ends when you sign out or restart Bridge. Your password stays private.',
+    confirm: 'Authorize and continue',
     cancel: 'Cancel authorization',
-    bindTitle: 'Authorize WeChat',
-    bindIntro:
-      'Link the accounts below to let your work agent use WANDS collaboration from this WeChat account.',
+    approveTitle: 'Authorize this conversation',
+    approveIntro: (name) =>
+      'Allow this work agent conversation to use WANDS collaboration as ' +
+      (name || 'the signed-in user') +
+      '. Access ends when you sign out or restart Bridge.',
     result: {
       waiting: ['Connecting to WANDS', 'Checking the collaboration connection. Please wait.'],
       authorized: [
@@ -97,7 +103,6 @@ const labels = {
         'Request no longer valid',
         'Your connection or account changed. Ask your agent to start again.',
       ],
-      unbound: ['WeChat not linked', 'Ask your agent to link WeChat to continue there.'],
       offline: [
         'WANDS is offline',
         'Check your network and ask your agent to check the connection later.',
@@ -157,8 +162,8 @@ async function start() {
   const state = await api('state')
   const phase = state.wands?.phase
   const agent = agentId !== null
-  if (!agent && (!['disconnected', 'expired'].includes(phase) || state.login.phase !== 'idle')) {
-    location.replace(state.login.phase === 'idle' ? settings : '/')
+  if (!agent && !['disconnected', 'expired'].includes(phase)) {
+    location.replace(settings)
     return
   }
   const locale = ref('zh-CN')
@@ -168,16 +173,13 @@ async function start() {
   const error = ref('')
   const copy = () => labels[locale.value]
 
-  async function status(cancel = false) {
-    const result = await api('wands/authorization', {
-      id: agentId,
-      ...(cancel && { cancel: true }),
-    })
+  async function status(decision) {
+    const result = await api('wands/authorization', { id: agentId, ...decision })
     if (!result.ok || !Object.hasOwn(copy().result, result.phase)) throw Error(copy().failed)
     if (
       result.phase === 'waiting' &&
       !result.submitted &&
-      (!['login', 'bind'].includes(result.action) || (result.wechat && !state.bot))
+      !['login', 'approve'].includes(result.action)
     )
       return { phase: 'changed' }
     return result
@@ -201,12 +203,6 @@ async function start() {
     }
     setTimeout(poll, 1200)
   }
-  const required = Boolean(authorization.value?.wechat)
-  const bind = ref(
-    Boolean(state.bot) &&
-      (required || (!agent && phase === 'disconnected') || state.collaboration === 'bound'),
-  )
-
   async function submit(action, fields) {
     const authorize = agent && action !== 'forgot'
     pending.value = true
@@ -235,7 +231,7 @@ async function start() {
     // WandsLogin clears a successful submission. Also clear a rejected secret
     // in both the DOM and Vue's input model, retaining the email for correction.
     try {
-      await submit('login', { email, password, bindWeChat: required || bind.value })
+      await submit('login', { email, password })
     } catch (e) {
       const field = document.querySelector('input[autocomplete="current-password"]')
       if (field) {
@@ -246,14 +242,13 @@ async function start() {
     }
   }
 
-  async function decide(cancel) {
+  async function decide(decision) {
     error.value = ''
     pending.value = true
     try {
-      if (cancel) authorization.value = await status(true)
-      else await submit('bind')
-    } catch (e) {
-      error.value = cancel ? copy().failed : e.message
+      authorization.value = await status(decision)
+    } catch {
+      error.value = copy().failed
     } finally {
       pending.value = false
     }
@@ -278,7 +273,7 @@ async function start() {
               id: 'cancelAuthorization',
               class: 'back',
               disabled: pending.value,
-              onClick: () => decide(true),
+              onClick: () => decide({ cancel: true }),
             },
             t.cancel,
           )
@@ -289,27 +284,30 @@ async function start() {
             { class: 'wands-auth__notice wands-auth__notice--error', role: 'alert' },
             error.value,
           )
-        if (grant?.action === 'bind') {
-          return agentCard(locale, t, t.bindTitle, t.bindIntro, [
-            cancel,
-            h('div', { class: 'wands-auth__notice' }, [
-              h('strong', grant.name || state.wands.name),
-              h('div', 'ClawBot · ' + state.bot),
-            ]),
-            failure,
-            h(
-              'button',
-              {
-                class: 'wands-auth__submit',
-                id: 'authorizeWeChat',
-                disabled: pending.value,
-                onClick: () => decide(false),
-              },
-              t.confirm,
-            ),
-          ])
+        if (grant?.action === 'approve') {
+          return agentCard(
+            locale,
+            t,
+            t.approveTitle,
+            t.approveIntro(grant.name || state.wands?.name),
+            [
+              cancel,
+              failure,
+              h(
+                'button',
+                {
+                  class: 'wands-auth__submit',
+                  id: 'approveAgent',
+                  disabled: pending.value,
+                  onClick: () => decide({ approve: true }),
+                },
+                t.confirm,
+              ),
+            ],
+          )
         }
         const subtitle = phase === 'expired' ? t.expired : t.subtitle
+        const permission = grant?.scoped ? t.scopedPermission : t.permission
         const common = {
           locale: locale.value,
           'onUpdate:locale': (value) => {
@@ -317,8 +315,8 @@ async function start() {
             document.documentElement.lang = value
           },
         }
-        // The SDK owns the login and recovery forms. Mount the two Bridge
-        // controls into their layout without modifying the package or its assets.
+        // The SDK owns the login and recovery forms. Keep the Bridge controls
+        // outside the SDK package.
         return [
           forgot.value
             ? h(WandsForgotPassword, {
@@ -331,7 +329,7 @@ async function start() {
             : h(WandsLogin, {
                 ...common,
                 title: t.title,
-                subtitle: agent ? subtitle + ' ' + t.permission : subtitle,
+                subtitle: agent ? subtitle + ' ' + permission : subtitle,
                 ...(agent && { messages: { 'login.submit': t.grant } }),
                 signIn,
                 onSuccess: () => {
@@ -360,24 +358,6 @@ async function start() {
                   key: forgot.value ? 'forgot-error' : 'login-error',
                 },
                 failure,
-              )
-            : null,
-          !forgot.value && state.bot
-            ? h(
-                Teleport,
-                { to: '.wands-auth__form', defer: true },
-                h('label', { class: 'binding' }, [
-                  h('input', {
-                    id: 'wandsBindWeChat',
-                    type: 'checkbox',
-                    checked: bind.value,
-                    disabled: required || pending.value,
-                    onChange: (e) => {
-                      bind.value = e.target.checked
-                    },
-                  }),
-                  h('span', (required ? t.required : t.bind) + ' · ' + state.bot),
-                ]),
               )
             : null,
         ]

@@ -194,8 +194,14 @@ test('recovery and login require the local session, keep a fixed callback and ne
   })
   assert.equal(JSON.parse(unavailable.body).ok, false)
   assert.equal((await state()).wands.phase, 'disconnected')
-  const login = (password) =>
-    call('/api/wands/login', headers, { ...args, password, bindWeChat: false })
+  assert.equal((await call('/api/wands/bind', headers, { revision })).status, 400)
+  for (const path of ['/', '/wands-login.js', '/app.js']) {
+    assert.doesNotMatch(
+      (await call(path, headers)).body.toString(),
+      /bindWeChat|wandsBind|wandsWeChat|绑定当前微信|綁定目前的微信|Link this WeChat/,
+    )
+  }
+  const login = (password) => call('/api/wands/login', headers, { ...args, password })
   const denied = await login('private-rejected')
   assert.equal(JSON.parse(denied.body).ok, false)
   assert.equal(JSON.parse(denied.body).status, 401)

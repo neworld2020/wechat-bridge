@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -147,7 +147,7 @@ async function codex() {
   }
 }
 
-test('one WeChat job signs in, binds and reads members without interrupting its turn', async (t) => {
+test('one agent conversation signs in and reads members without persisting any channel binding', async (t) => {
   const home = mkdtempSync('/tmp/wt-')
   const dir = join(home, 'Library/Application Support/WANDS-Bridge-Codex')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -230,26 +230,29 @@ test('one WeChat job signs in, binds and reads members without interrupting its 
   assert.equal(before.collaboration, 'inactive')
   assert.equal((await call('/api/messages'))[0].codex.status, 'running')
   const inspect = () => call('/api/wands/authorization', { id })
-  assert.equal((await inspect()).wechat, true)
-  const login = (bindWeChat) =>
+  assert.equal((await inspect()).scoped, true)
+  assert.equal((await inspect()).wechat, undefined)
+  const login = () =>
     call('/api/wands/login', {
       revision: before.settingsRevision,
       authorization: id,
       email: 'test@fixture.invalid',
       password: 'private-password',
-      bindWeChat,
     })
-  assert.equal((await login(false)).ok, false)
-  assert.equal((await login(true)).ok, true)
+  assert.equal((await login()).ok, true)
   await wait(async () => (await call('/api/messages'))[0].codex.delivery === 'accepted')
   assert.equal((await inspect()).phase, 'authorized')
   const after = await call('/api/state')
-  assert.equal(after.collaboration, 'bound')
+  assert.equal(after.collaboration, 'standalone')
+  assert.doesNotMatch(
+    readFileSync(join(dir, 'collaboration.json'), 'utf8'),
+    /wechat|ClawBot|demo1234|private-wx/i,
+  )
   assert.equal(after.wands.phase, 'online')
   assert.equal(starts, 1)
   assert.equal(opened.length, 1)
   assert.match(sent[0].item_list[0].text_item.text, /WANDS/)
-  assert.equal((await login(true)).ok, false)
+  assert.equal((await login()).ok, false)
   assert.deepEqual(sent.map((m) => m.item_list[0].text_item.text).slice(1), ['成员 Lin'])
   assert.ok(sent.every((m) => m.to_user_id === 'owner' && m.context_token === 'fixture-context'))
 })

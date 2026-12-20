@@ -709,10 +709,6 @@ form {
   overflow-wrap: anywhere;
   line-height: 1.7;
 }
-#wandsWeChat {
-  color: var(--muted);
-  font-size: 13px;
-}
 .keyLine,
 .backupActions,
 .bodyOption {

@@ -543,9 +543,6 @@ function updateWands() {
     wandsDialog.close()
     return
   }
-  const bound = state.collaboration === 'bound'
-  const bot = 'ClawBot · ' + state.bot
-  const canBind = !custom && !expired && !bound && !!state.bot
   $('wandsPhase').textContent = wandsLabels[phase]
   $('wandsPhase').classList.toggle('enabled', phase === 'online')
   $('wandsIntro').textContent = {
@@ -553,18 +550,12 @@ function updateWands() {
     connecting: '正在连接 WANDS 中转服务。',
     online: '已连接中转服务。给同事留言、共享或调用技能都可以直接告诉工作 Agent。',
     offline: '暂时无法连接中转服务，Bridge 会自动重试。',
-    custom: '此连接由本机配置文件管理。请在原配置中更改账号和微信绑定。',
+    custom: '此连接由本机配置文件管理。请在原配置中更改账号。',
   }[phase]
   $('wandsName').textContent = name || 'WANDS 账号'
-  $('wandsWeChat').textContent = !state.bot
-    ? '微信尚未配对'
-    : bound
-      ? '已绑定 ' + bot
-      : '尚未绑定 ' + bot
   $('wandsExitNote').hidden = $('wandsLogout').hidden = custom
-  $('wandsBind').hidden = !canBind
   $('wandsLogin').hidden = !expired
-  $('wandsDone').hidden = expired || canBind
+  $('wandsDone').hidden = expired
 }
 function openWands() {
   if ($('wandsSettings').hidden || wandsDialog.open || wandsBusy) return
@@ -574,23 +565,20 @@ function openWands() {
   wandsDialog.showModal()
   updateWands()
 }
-async function submitWands(action) {
+async function logoutWands() {
   if (wandsBusy || !wandsDialog.open || state.wands.phase === 'custom') return
   const feedback = $('wandsFeedback')
   wandsBusy = true
   $('wandsSettings').disabled = true
-  const fields = wandsDialog.querySelectorAll('input, button:not(.close)')
+  const fields = wandsDialog.querySelectorAll('button:not(.close)')
   for (const field of fields) field.disabled = true
   feedback.classList.remove('failed')
-  feedback.textContent = '正在更新…'
+  feedback.textContent = '正在退出…'
   try {
-    const result = await api('wands/' + action, { revision: wandsRevision })
+    const result = await api('wands/logout', { revision: wandsRevision })
     if (!result.ok) throw Error(result.error)
     feedback.textContent = ''
-    if (action === 'logout') wandsDialog.close()
-    // SSE may supersede sync() before state has been updated. Use the
-    // revision confirmed by this mutation, never a stale in-flight read.
-    wandsRevision = result.revision
+    wandsDialog.close()
     await sync()
   } catch (e) {
     feedback.classList.add('failed')
@@ -604,8 +592,7 @@ async function submitWands(action) {
 $('wandsSettings').onclick = openWands
 $('wandsClose').onclick = $('wandsDone').onclick = () => wandsDialog.close()
 $('wandsLogin').onclick = () => location.assign('/wands/login')
-$('wandsBind').onclick = () => submitWands('bind')
-$('wandsLogout').onclick = () => submitWands('logout')
+$('wandsLogout').onclick = logoutWands
 window.addEventListener('hashchange', sync)
 
 const backup = $('backup')

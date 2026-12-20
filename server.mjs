@@ -39,7 +39,7 @@ const changed = () => {
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
 // This listener continues to receive work even when WeChat is stopped.
-const collaboration = wandsSettings({ dir: root, account: () => account, changed })
+const collaboration = wandsSettings({ dir: root, changed })
 await collaboration.initialize()
 function stop() {
   controller?.abort()
@@ -55,22 +55,29 @@ function start() {
   const sig = controller.signal
   const download = worker(db, sig, changed)
   fallback = fallbackWorker(db, account, sig, changed)
-  // The login tool can bind a new collaboration service within this same
-  // turn. Resolve the current focus lazily without interrupting any worker.
-  let previous, currentFocus
-  function activeFocus() {
-    if (sig.aborted) return
-    const bound = collaboration.service?.forWeChat(account)
-    if (previous !== bound) {
-      previous = bound
-      currentFocus = createFocus(db, account, sig, bound)
-    }
-    return currentFocus
+  // Resolve collaboration only after the session manager selects a topic.
+  // A shared inbox must not grant the next unrelated conversation access.
+  const focuses = new WeakMap()
+  function forTopic(topic) {
+    if (!authorization.allows(sig, topic) || collaboration.view().phase === 'expired') return
+    const service = collaboration.service
+    if (!focuses.has(service)) focuses.set(service, createFocus(db, account, sig, service.chat))
+    return focuses.get(service)
   }
+  let replyFocus
   const focus = {
-    route: (...args) => activeFocus()?.route(...args),
-    settle: (...args) => activeFocus()?.settle(...args),
-    afterAccepted: (...args) => activeFocus()?.afterAccepted(...args),
+    route: (...args) => forTopic(authorization.activeTopic())?.route(...args),
+    settle: (id, status) => {
+      if (replyFocus?.id === id) {
+        replyFocus.handler.settle(id, status)
+        replyFocus = undefined
+      }
+    },
+    afterAccepted: (reply, request) => {
+      if (sig.aborted) return
+      const row = db.sql.prepare('SELECT topic FROM session_turns WHERE id=?').get(reply.id)
+      return forTopic(row?.topic)?.afterAccepted(reply, request)
+    },
   }
   const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
   catchup = catchupWorker(db, account, sig, changed, fallback.settled, undefined, focus)
@@ -82,6 +89,14 @@ function start() {
     catchup.wrap(
       managedChat(db, account.userID, {
         approvals,
+        beforeReply: async (job, topic) => {
+          const handler = forTopic(topic)
+          const selected = await handler?.route(job)
+          if (selected?.target === 'answer') {
+            replyFocus = { id: job.id, handler }
+            return selected.text
+          }
+        },
         reply: (job, signal, started) =>
           authorization.withTurn(job, signal, () => chat(job, signal, started)),
       }),
@@ -152,13 +167,9 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.16.0',
+    release: '0.16.1',
     wands: collaboration.view(),
-    collaboration: collaboration.service
-      ? collaboration.service.forWeChat(account)
-        ? 'bound'
-        : 'standalone'
-      : 'inactive',
+    collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
     error: state.error,
     lastOK: state.lastOK,
@@ -289,13 +300,12 @@ async function route(req, res) {
     return res.writeHead(400).end()
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return res.writeHead(400).end()
-  if (path === '/api/wands/authorization')
-    return json(authorization.inspect(args.id, args.cancel === true))
+  if (path === '/api/wands/authorization') return json(authorization.inspect(args.id, args))
   if (collaboration.busy) return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
-  const wandsAction = /^\/api\/wands\/(login|bind|logout|forgot)$/.exec(path)?.[1]
+  const wandsAction = /^\/api\/wands\/(login|logout|forgot)$/.exec(path)?.[1]
   if (wandsAction) {
-    const ready = () => args.revision === settingsRevision && login.view.phase === 'idle'
-    if (!ready()) return json({ ok: false, error: '连接或设置已变更，请完成配对或重新打开窗口。' })
+    const ready = () => args.revision === settingsRevision
+    if (!ready()) return json({ ok: false, error: '连接或设置已变更，请重新打开窗口。' })
     if (wandsAction === 'forgot') {
       const email = typeof args.email === 'string' ? args.email.trim() : ''
       if (!/^\S+@\S+$/.test(email) || email.length > 254)
@@ -309,31 +319,12 @@ async function route(req, res) {
         return json({ ok: false, error: '暂时无法提交重置请求，请稍后再试。' })
       }
     }
-    let grant,
-      swapped = false,
-      resume = false
+    let grant
     try {
       if (Object.hasOwn(args, 'authorization')) grant = authorization.permit(wandsAction, args)
       await collaboration.update(wandsAction, args, () => {
-        if (!ready()) throw new ClientError('配对或设置已变化，请重新打开窗口。')
-        // Only the requesting turn may authorize itself in place. Ordinary
-        // settings changes must never interrupt a different job or delivery.
-        if (
-          db?.sql
-            .prepare(
-              `SELECT 1 FROM codex_jobs LEFT JOIN replies USING(id)
-        WHERE (status='running' AND id<>?) OR delivery='sending' LIMIT 1`,
-            )
-            .get(grant?.turn?.job ?? -1)
-        )
-          throw new ClientError('微信任务正在处理中，请等当前回复完成后再连接。')
+        if (!ready()) throw new ClientError('登录设置已变化，请重新打开窗口。')
         if (grant) authorization.committing(grant)
-        swapped = true
-        if (grant?.turn) return
-        resume = Boolean(
-          account && controller && !controller.signal.aborted && state.phase !== 'expired',
-        )
-        if (resume) controller.abort()
       })
       settingsRevision = randomBytes(12).toString('hex')
       if (grant) authorization.committed(grant)
@@ -347,10 +338,7 @@ async function route(req, res) {
         status: e instanceof ClientError ? e.status : 503,
       })
     } finally {
-      if (swapped) {
-        if (resume) start()
-        else changed()
-      }
+      changed()
     }
   }
   if (['/api/bark', '/api/bark/test', '/api/pair'].includes(path)) {
@@ -430,7 +418,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.16.0', origin)
+  console.log('WANDS Bridge v0.16.1', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

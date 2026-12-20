@@ -5,22 +5,19 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { wandsSettings } from '../lib/wands-settings.mjs'
-import { sessionKey } from '../lib/store.mjs'
 import { loginWands, wandsRelay } from '../lib/wands-session.mjs'
 import { createRelay } from '../relay/server.mjs'
 import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
 
-const account = { userID: 'test-local', botID: 'bot-test', token: 'wechat-setting-fixture' }
 const members = ['Alice', 'Bob'].map((name, i) => ({
   name,
   id: 'cc319685-0aff-44df-8c7a-50ef65c1503' + i,
   status: 'active',
   role: 'student',
 }))
-const credentials = (n, bindWeChat = true) => ({
+const credentials = (n) => ({
   email: members[n].name + '@fixture.invalid',
   password: 'test-input',
-  bindWeChat,
 })
 const opts = {
   wandsVerifyUrl: 'https://auth.invalid/auth/verify',
@@ -35,7 +32,7 @@ function root(t) {
 
 // Real local worker sockets, identity directory and relay. Only the WANDS
 // login authority and transport address are replaced with test endpoints.
-test('WANDS login, pairing, directory, request, refresh on restart, reply and local sign-out', async (t) => {
+test('WANDS works without WeChat through login, directory, request, refresh, reply and sign-out', async (t) => {
   const dirA = root(t),
     dirB = root(t)
   const clients = new Set()
@@ -83,7 +80,6 @@ test('WANDS login, pairing, directory, request, refresh on restart, reply and lo
   async function boot(dir) {
     const instance = wandsSettings({
       dir,
-      account: () => account,
       changed: () => {},
       signIn: async (input) => ({ ...(await loginWands(input)), skillRoots: [] }),
     })
@@ -101,20 +97,23 @@ test('WANDS login, pairing, directory, request, refresh on restart, reply and lo
   await assert.rejects(a.update('login', { ...credentials(0), password: 'bad' }), /邮箱或密码/)
   assert(!existsSync(join(dirA, 'collaboration.json')))
   await a.update('login', credentials(0))
-  await b.update('login', credentials(1, false))
+  await b.update('login', { ...credentials(1), bindWeChat: true })
   await Promise.all([wait(a), wait(b)])
   assert.equal(counts.refresh, 0)
   assert.equal(statSync(join(dirA, 'collaboration.json')).mode & 0o777, 0o600)
-  assert.equal(JSON.parse(read(dirA)).wechatBinding, sessionKey(account))
-  assert.doesNotMatch(read(dirA), /test-input|access-Alice|@fixture|wechat-setting-fixture/)
+  for (const dir of [dirA, dirB]) {
+    assert.doesNotMatch(
+      read(dir),
+      /test-input|access-|@fixture|wechatBinding|bindWeChat|notifyBark/,
+    )
+  }
   assert.deepEqual(a.view(), { phase: 'online', name: 'Alice' })
-  assert(a.service.forWeChat(account))
-  assert(!a.service.forWeChat({ ...account, userID: 'different' }))
-  assert(!b.service.forWeChat(account))
-  await b.update('bind', {})
-  await wait(b)
-  assert(b.service.forWeChat(account))
-  assert.equal(counts.refresh, 1)
+  const before = read(dirB)
+  const service = b.service
+  await assert.rejects(b.update('bind', {}), /不支持/)
+  assert.equal(b.service, service)
+  assert.equal(read(dirB), before)
+  assert.equal(counts.refresh, 0)
   await assert.rejects(a.update('login', credentials(1)), /先退出/)
   const cmd = (dir, op, parameters = {}) => invoke({ op, ...parameters }, dir)
   assert.deepEqual(
@@ -141,8 +140,8 @@ test('WANDS login, pairing, directory, request, refresh on restart, reply and lo
   clients.delete(a)
   const resumed = await boot(dirA)
   await wait(resumed)
-  assert.equal(counts.refresh, 2)
-  assert.equal(JSON.parse(read(dirA)).wands.refreshToken, 'fixture-rotate-Alice2')
+  assert.equal(counts.refresh, 1)
+  assert.equal(JSON.parse(read(dirA)).wands.refreshToken, 'fixture-rotate-Alice1')
   assert.equal((await cmd(dirA, 'inspect', { id: job.id })).history.at(-1).text, '收到')
   await resumed.update('logout', {})
   assert.equal(resumed.view().phase, 'disconnected')
@@ -151,7 +150,7 @@ test('WANDS login, pairing, directory, request, refresh on restart, reply and lo
   assert.equal(b.view().phase, 'online')
 })
 
-test('setup cannot replace a custom config or bind an account that changed during login', async (t) => {
+test('setup cannot replace a custom config or persist a stale login', async (t) => {
   const dir = root(t)
   const cfg = join(dir, 'collaboration.json')
   const old = JSON.stringify({ url: 'http://127.0.0.1:17327', token: 'fixture-old', member: 'old' })
@@ -159,7 +158,6 @@ test('setup cannot replace a custom config or bind an account that changed durin
   let count = 0
   const opts = {
     dir,
-    account: () => account,
     changed: () => {},
     start: async () => ({ close: async () => {} }),
     signIn: async () => {
@@ -197,21 +195,23 @@ test('failed startup restores the previous settings and does not echo secrets', 
     wands: { refreshToken: 'first-fixture' },
     name: 'Alice',
   }
-  writeFileSync(cfg, JSON.stringify(prior), { mode: 0o600 })
+  writeFileSync(cfg, JSON.stringify({ ...prior, wechatBinding: 'legacy', notifyBark: true }), {
+    mode: 0o600,
+  })
   let action = 0
   const local = wandsSettings({
     dir,
-    account: () => account,
     changed: () => {},
-    start: async (dir, account, { onConnection }) => {
+    signIn: async () => ({ ...prior, wands: { refreshToken: 'replacement-fixture' } }),
+    start: async (dir, { onConnection }) => {
       if (++action === 2) throw Error('sensitive-diagnostic')
-      onConnection('online')
+      onConnection(action === 1 ? 'expired' : 'online')
       return { close: async () => {} }
     },
   })
   await local.initialize()
   await assert.rejects(
-    local.update('bind', {}),
+    local.update('login', credentials(0)),
     (e) => e.status === 503 && !e.message.includes('sensitive-diagnostic'),
   )
   assert.deepEqual(JSON.parse(read(dir)), prior)

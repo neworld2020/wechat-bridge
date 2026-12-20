@@ -7,9 +7,9 @@
 `wands_lookup` 的 `{"op":"access"}` 只检查当前通道，`wands_login` 的 `{"op":"login"}` 等待授权，无其他参数。桌面客户端也支持这两个操作。返回 `phase`、`authorized` 及可选的 `name`、`message`。
 
 - `authorized` 表示已连接。已有自定义配置时，`custom` 以 `authorized` 字段判断是否可用，不能用网页登录替换。
-- `disconnected`、`expired`、`unbound` 在首次检查时可发起授权，`connecting` 可通过登录工具等待连接恢复。若登录调用本身没有成功则停止。
+- `disconnected`、`expired`、`consent` 在首次检查时可发起授权，`connecting` 可通过登录工具等待连接恢复。若登录调用本身没有成功则停止。
 - `cancelled`、`changed`、`busy`、`offline`、`failed` 表示当前请求未能完成授权，不循环重试。
-- 微信工具由 Bridge 绑定当前任务，授权状态和提交共用该通道。桌面 Agent 只使用默认通道。
+- 消息渠道不保存 WANDS 账号关联。工具授权仅在同一工作 Agent 对话内复用，重新配对、退出登录或重启后失效。桌面 Agent 使用本机登录状态。
 
 ## 查询与发现
 

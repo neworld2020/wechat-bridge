@@ -69,7 +69,7 @@ function call(command, dir, turn) {
     req.on('error', (e) => {
       const unavailable = gateway
         ? '本机尚未接通 WANDS Bridge，请先启动或更新 Bridge。'
-        : '本机尚未接通 WANDS 协作服务，请确认绑定和启动状态。'
+        : '本机尚未接通 WANDS 协作服务，请确认登录和启动状态。'
       const unknown = access
         ? '未收到 WANDS 授权结果，请检查当前登录状态。'
         : '未收到本机回执，请先核对委托，勿重复提交。'

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>登录 · WANDS Bridge</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/sdk/ui/style.css" />
+    <link rel="stylesheet" href="/wands-login.css" />
+    <script type="importmap" nonce="__IMPORT_NONCE__">
+      { "imports": { "vue": "/sdk/vue.js", "@wands/auth/ui": "/sdk/ui/index.js" } }
+    </script>
+    <script type="module" src="/wands-login.js"></script>
+  </head>
+  <body>
+    <main id="auth">
+      <div class="loading" role="status">
+        <p id="loadingText">正在连接本机 Bridge…</p>
+        <a href="/">返回收件箱</a>
+      </div>
+    </main>
+  </body>
+</html>

@@ -77,28 +77,7 @@
       <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
       <h2 id="wandsTitle">WANDS 协作 <small id="wandsPhase"></small></h2>
       <p id="wandsIntro"></p>
-      <form id="wandsForm" method="post" autocomplete="off" hidden>
-        <label for="wandsEmail">WANDS 邮箱</label>
-        <input
-          id="wandsEmail"
-          type="email"
-          autocomplete="off"
-          autocapitalize="none"
-          spellcheck="false"
-          maxlength="254"
-          required
-        />
-        <label for="wandsPassword">密码</label>
-        <input id="wandsPassword" type="password" autocomplete="off" required />
-        <label class="bodyOption" id="wandsBindOption" hidden>
-          <input type="checkbox" id="wandsBindWeChat" />
-          <span
-            ><span id="wandsBinding"></span
-            ><small>绑定后，可在微信里让工作 Agent 处理协作请求。</small></span
-          >
-        </label>
-      </form>
-      <div id="wandsAccount" hidden>
+      <div id="wandsAccount">
         <strong id="wandsName"></strong>
         <div id="wandsWeChat"></div>
       </div>
@@ -109,7 +88,7 @@
       <div class="backupActions">
         <button id="wandsLogout" class="bare" hidden>退出本机协作</button>
         <button id="wandsBind" class="primary" hidden>绑定当前微信</button>
-        <button id="wandsLogin" form="wandsForm" class="primary" hidden>登录</button>
+        <button id="wandsLogin" class="primary" hidden>重新登录</button>
         <button id="wandsDone" class="primary" hidden>完成</button>
       </div>
     </dialog>

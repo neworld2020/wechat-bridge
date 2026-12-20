@@ -696,18 +696,11 @@ form {
   background: var(--paper);
   color: var(--muted);
 }
-#wandsForm,
 #backupForm {
   margin: 0;
 }
-#wandsForm label,
 #backupForm label {
   font-weight: 550;
-}
-#wandsForm input:not([type='checkbox']) {
-  width: 100%;
-  margin: 8px 0 16px;
-  text-align: left;
 }
 #wandsAccount {
   background: var(--paper);
@@ -760,7 +753,6 @@ form {
   display: block;
   margin-top: 5px;
 }
-#wandsBindWeChat,
 #includeBody {
   width: 16px;
   height: 16px;

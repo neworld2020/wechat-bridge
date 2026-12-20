@@ -1,3 +1,4 @@
+import { createWandsAuthClient } from '@wands/auth'
 import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
@@ -116,7 +117,7 @@ const login = new Login((a) => {
 function status() {
   return {
     version,
-    release: '0.15.0',
+    release: '0.15.1',
     wands: collaboration.view(),
     collaboration: collaboration.service
       ? collaboration.service.forWeChat(account)
@@ -166,7 +167,25 @@ function media(res, url, m) {
     .on('error', () => res.destroy())
     .pipe(res)
 }
+// Serve only the SDK's browser entry points and the files they import.
+// Keep the package's relative ESM and image URLs intact. No CDN or runtime compiler.
+const ui = import.meta.resolve('@wands/auth/ui')
+const auth = createWandsAuthClient()
 const assets = new Map([
+  ['/wands/login', ['wands-login.html', 'text/html']],
+  ['/wands-login.js', ['wands-login.js', 'text/javascript']],
+  ['/wands-login.css', ['wands-login.css', 'text/css']],
+  ['/api.js', ['api.js', 'text/javascript']],
+  [
+    '/sdk/vue.js',
+    [new URL(import.meta.resolve('vue/dist/vue.runtime.esm-browser.prod.js')), 'text/javascript'],
+  ],
+  ['/sdk/ui/index.js', [new URL(ui), 'text/javascript']],
+  ['/sdk/ui/messages.js', [new URL('messages.js', ui), 'text/javascript']],
+  ['/sdk/client.js', [new URL('../client.js', ui), 'text/javascript']],
+  ['/sdk/ui/style.css', [new URL(import.meta.resolve('@wands/auth/ui/style.css')), 'text/css']],
+  ['/sdk/ui/assets/illustration.svg', [new URL('assets/illustration.svg', ui), 'image/svg+xml']],
+  ['/sdk/ui/assets/wands-logo.png', [new URL('assets/wands-logo.png', ui), 'image/png']],
   ['/', ['index.html', 'text/html']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
@@ -179,9 +198,11 @@ async function route(req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('Referrer-Policy', 'no-referrer')
   res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+  const nonce = get && path === '/wands/login' ? randomBytes(18).toString('base64') : null
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+      (nonce ? `; script-src 'self' 'nonce-${nonce}'` : ''),
   )
   if (
     req.headers.host !== host + ':' + port ||
@@ -190,9 +211,11 @@ async function route(req, res) {
     return res.writeHead(403).end()
   if (get && assets.has(path)) {
     const [file, mime] = assets.get(path)
-    if (path === '/') res.setHeader('Set-Cookie', session + '; Path=/; HttpOnly; SameSite=Strict')
-    res.setHeader('Content-Type', mime + '; charset=utf-8')
-    return res.end(readFileSync(join(www, file)))
+    if (path === '/' || nonce)
+      res.setHeader('Set-Cookie', session + '; Path=/; HttpOnly; SameSite=Strict')
+    res.setHeader('Content-Type', mime === 'image/png' ? mime : mime + '; charset=utf-8')
+    const bytes = readFileSync(file instanceof URL ? file : join(www, file))
+    return res.end(nonce ? bytes.toString('utf8').replace('__IMPORT_NONCE__', nonce) : bytes)
   }
   if (
     req.headers['sec-fetch-site'] &&
@@ -232,10 +255,23 @@ async function route(req, res) {
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return res.writeHead(400).end()
   if (collaboration.busy) return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
-  const wandsAction = /^\/api\/wands\/(login|bind|logout)$/.exec(path)?.[1]
+  const wandsAction = /^\/api\/wands\/(login|bind|logout|forgot)$/.exec(path)?.[1]
   if (wandsAction) {
     const ready = () => args.revision === settingsRevision && login.view.phase === 'idle'
     if (!ready()) return json({ ok: false, error: '连接或设置已变更，请完成配对或重新打开窗口。' })
+    if (wandsAction === 'forgot') {
+      const email = typeof args.email === 'string' ? args.email.trim() : ''
+      if (!/^\S+@\S+$/.test(email) || email.length > 254)
+        return json({ ok: false, error: '请填写有效的 WANDS 邮箱。' })
+      try {
+        // WANDS already handles recovery on its registered HTTPS page. Never
+        // accept a caller-supplied return URL or pass recovery tokens to Bridge.
+        await auth.forgotPassword(email, 'https://finance.wands.hk/reset-password')
+        return json({ ok: true })
+      } catch {
+        return json({ ok: false, error: '暂时无法提交重置请求，请稍后再试。' })
+      }
+    }
     let swapped = false,
       resume = false
     try {
@@ -264,6 +300,7 @@ async function route(req, res) {
       return json({
         ok: false,
         error: e instanceof ClientError ? e.message : '无法更新 WANDS 登录。',
+        status: e instanceof ClientError ? e.status : 503,
       })
     } finally {
       if (swapped) {
@@ -349,7 +386,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.15.0', origin)
+  console.log('WANDS Bridge v0.15.1', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

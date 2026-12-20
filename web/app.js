@@ -1,3 +1,4 @@
+import { api } from './api.js'
 const $ = (id) => document.getElementById(id)
 function el(tag, cls = '', text = '') {
   const e = document.createElement(tag)
@@ -63,29 +64,6 @@ function size(n) {
     : n > 1024
       ? Math.ceil(n / 1024) + ' KB'
       : n + ' B'
-}
-async function api(name, body) {
-  const res = await fetch(
-    '/api/' + name,
-    body === undefined
-      ? {}
-      : {
-          method: 'POST',
-          headers: { 'X-Bridge': '1', 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        },
-  )
-  if (res.status === 403 && name === 'state') {
-    // When the local process restarts the HTTP-only session cookie changes.
-    await fetch('/', { cache: 'no-store' })
-    const again = await fetch('/api/state')
-    if (again.ok) {
-      lastRev = -1
-      return again.json()
-    }
-  }
-  if (!res.ok) throw Error('请求失败，请刷新后再试。')
-  return res.json()
 }
 function showError(text) {
   $('warning').hidden = !text
@@ -506,7 +484,9 @@ function update() {
 async function sync() {
   const current = ++requestId
   try {
-    const s = await api('state')
+    const s = await api('state', undefined, () => {
+      lastRev = -1
+    })
     if (current !== requestId) return
     const fresh = lastRev !== s.version || s.bot !== state.bot
     if (fresh) {
@@ -558,72 +538,55 @@ function updateWands() {
   $('wandsStatus').classList.toggle('failed', phase === 'expired')
   if (!wandsDialog.open) return
   const custom = phase === 'custom'
-  const signingIn = phase === 'disconnected' || phase === 'expired'
+  const expired = phase === 'expired'
+  if (phase === 'disconnected') {
+    wandsDialog.close()
+    return
+  }
   const bound = state.collaboration === 'bound'
   const bot = 'ClawBot · ' + state.bot
-  const canBind = !custom && !signingIn && !bound && !!state.bot
+  const canBind = !custom && !expired && !bound && !!state.bot
   $('wandsPhase').textContent = wandsLabels[phase]
   $('wandsPhase').classList.toggle('enabled', phase === 'online')
   $('wandsIntro').textContent = {
-    disconnected: '请用你的个人 WANDS 账号登录。仅限在组成员，Bridge 不保存密码。',
     expired: '登录已失效，请用原来的个人 WANDS 账号重新登录。',
     connecting: '正在连接 WANDS 中转服务。',
     online: '已连接中转服务。给同事留言、共享或调用技能都可以直接告诉工作 Agent。',
     offline: '暂时无法连接中转服务，Bridge 会自动重试。',
     custom: '此连接由本机配置文件管理。请在原配置中更改账号和微信绑定。',
   }[phase]
-  $('wandsForm').hidden = !signingIn
-  if (!signingIn) $('wandsPassword').value = ''
-  $('wandsBindOption').hidden = !state.bot
-  $('wandsBinding').textContent = '绑定当前微信（' + bot + '）'
-  $('wandsAccount').hidden = phase === 'disconnected'
   $('wandsName').textContent = name || 'WANDS 账号'
   $('wandsWeChat').textContent = !state.bot
     ? '微信尚未配对'
     : bound
       ? '已绑定 ' + bot
       : '尚未绑定 ' + bot
-  $('wandsExitNote').hidden = $('wandsLogout').hidden = custom || phase === 'disconnected'
+  $('wandsExitNote').hidden = $('wandsLogout').hidden = custom
   $('wandsBind').hidden = !canBind
-  $('wandsLogin').hidden = !signingIn
-  $('wandsLogin').textContent = phase === 'expired' ? '重新登录' : '登录'
-  $('wandsDone').hidden = signingIn || canBind
+  $('wandsLogin').hidden = !expired
+  $('wandsDone').hidden = expired || canBind
 }
 function openWands() {
   if ($('wandsSettings').hidden || wandsDialog.open || wandsBusy) return
+  if (state.wands.phase === 'disconnected') return location.assign('/wands/login')
   wandsRevision = state.settingsRevision
-  $('wandsForm').reset()
-  $('wandsBindWeChat').checked =
-    Boolean(state.bot) && (state.wands.phase === 'disconnected' || state.collaboration === 'bound')
   $('wandsFeedback').textContent = ''
   wandsDialog.showModal()
   updateWands()
-  if (!$('wandsForm').hidden) $('wandsEmail').focus()
 }
 async function submitWands(action) {
   if (wandsBusy || !wandsDialog.open || state.wands.phase === 'custom') return
   const feedback = $('wandsFeedback')
-  const isLogin = action === 'login'
   wandsBusy = true
   $('wandsSettings').disabled = true
   const fields = wandsDialog.querySelectorAll('input, button:not(.close)')
   for (const field of fields) field.disabled = true
   feedback.classList.remove('failed')
-  feedback.textContent = isLogin ? '正在验证账号…' : '正在更新…'
+  feedback.textContent = '正在更新…'
   try {
-    const pending = api('wands/' + action, {
-      revision: wandsRevision,
-      ...(isLogin && {
-        email: $('wandsEmail').value.trim(),
-        password: $('wandsPassword').value,
-        bindWeChat: !!state.bot && $('wandsBindWeChat').checked,
-      }),
-    })
-    $('wandsPassword').value = ''
-    const result = await pending
+    const result = await api('wands/' + action, { revision: wandsRevision })
     if (!result.ok) throw Error(result.error)
     feedback.textContent = ''
-    $('wandsForm').reset()
     if (action === 'logout') wandsDialog.close()
     // SSE may supersede sync() before state has been updated. Use the
     // revision confirmed by this mutation, never a stale in-flight read.
@@ -640,11 +603,7 @@ async function submitWands(action) {
 }
 $('wandsSettings').onclick = openWands
 $('wandsClose').onclick = $('wandsDone').onclick = () => wandsDialog.close()
-wandsDialog.onclose = () => $('wandsForm').reset()
-$('wandsForm').onsubmit = (e) => {
-  e.preventDefault()
-  submitWands('login')
-}
+$('wandsLogin').onclick = () => location.assign('/wands/login')
 $('wandsBind').onclick = () => submitWands('bind')
 $('wandsLogout').onclick = () => submitWands('logout')
 window.addEventListener('hashchange', sync)

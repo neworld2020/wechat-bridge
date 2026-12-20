@@ -1,6 +1,6 @@
 {
   "name": "wands-bridge-codex",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,8 +17,10 @@
     "demo:publish": "node bin/demo-publish.mjs"
   },
   "dependencies": {
+    "@wands/auth": "file:vendor/wands-auth-0.3.0.tgz",
     "qrcode-generator": "2.0.4",
     "silk-wasm": "3.7.1",
+    "vue": "3.5.33",
     "yaml": "^2.9.1"
   }
 }

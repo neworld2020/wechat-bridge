@@ -758,6 +758,7 @@ test('a publication approval explains continuing permission and concrete local e
   const cmd = {
     op: 'publish',
     skill: 'test.write',
+    local_run_only: true,
     scope: 'group:demo',
     description: '写入单词',
     permissions: { network: true, writeRoots: ['/tmp/records'] },
@@ -776,6 +777,8 @@ test('a publication approval explains continuing permission and concrete local e
   const { answer } = previews[0]
   for (const part of [
     'test.write',
+    '仅在你的设备上运行',
+    '不能复制技能包',
     'group:demo',
     '允许执行环境联网',
     '/tmp/records',
@@ -791,6 +794,68 @@ test('a publication approval explains continuing permission and concrete local e
   const reply = outcomeText({ state: 'approved', grant: 'publication' }, '已发布')
   assert.match(reply, /成员可直接调用/)
   assert.doesNotMatch(reply, /只限这一次/)
+})
+
+test('publication shows irreversible copying first and a change in scope cannot approve it', async (t) => {
+  const h = fixture(t, {
+    ask: async (prompt, data) => {
+      assert.match(prompt, /local_run_only/)
+      assert.match(data.conversation[0].answer, /无法收回/)
+      return { intent: 'change' }
+    },
+    plan: async () => ({ route: 'revise' }),
+  })
+  h.db.queue('owner').take()
+  const { result } = await h.begin({
+    id: 57,
+    method: 'mcpServer/elicitation/request',
+    params: {
+      serverName: 'wands_bridge',
+      mode: 'form',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: {
+        tool_name: 'wands_collaboration',
+        tool_params: {
+          op: 'publish',
+          skill: 'sample',
+          description: '很长的公开说明'.repeat(200),
+          local_run_only: false,
+        },
+      },
+    },
+  })
+  const question = h.previews[0].answer
+  assert.match(question.split('\n')[1], /允许调用和复制学习.*SKILL.md、脚本和资源.*无法收回/)
+  assert.match(question, /系统内全体受邀成员/)
+  assert.match(question, /反复调用/)
+  h.push('改成只能在本机执行，不允许别人复制')
+  assert.equal((await result).action, 'decline')
+  assert.equal(h.db.list().at(-1).codex.timeline.at(-1).state, 'revised')
+})
+
+test('copying a published package is described as an isolated download, not a call', async (t) => {
+  const { db, begin, previews, push } = fixture(t)
+  db.queue('owner').take()
+  const { result } = await begin({
+    id: 58,
+    method: 'mcpServer/elicitation/request',
+    params: {
+      serverName: 'wands_bridge',
+      mode: 'form',
+      requestedSchema: { type: 'object', properties: {} },
+      _meta: {
+        tool_name: 'wands_collaboration',
+        tool_params: { op: 'learn', skill: 'sample', owner: 'lin', revision: 'a'.repeat(64) },
+      },
+    },
+  })
+  const question = previews[0].answer
+  assert.match(question, /发布者 lin.*完整技能包/)
+  assert.match(question, /技能 sample/)
+  assert.match(question, /不会自动安装或执行/)
+  assert.doesNotMatch(question, /反复调用|可能实际执行操作/)
+  push('同意')
+  assert.equal((await result).action, 'accept')
 })
 
 test('the same original MCP proposal survives a long discussion without exposing private metadata', async (t) => {

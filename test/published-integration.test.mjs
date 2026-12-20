@@ -26,6 +26,7 @@ const commit = (c, p, opts = {}) =>
     scope: p.scope,
     until: p.until,
     permissions: p.permissions,
+    local_run_only: p.local_run_only,
     description: p.description,
     confirmation: p.confirmation,
     ...opts,
@@ -470,7 +471,12 @@ test('default audience covers invited members only after publishing the reviewed
   assert.deepEqual(await discover(other), [])
   assert.deepEqual(await discover(peer), [])
   await assert.rejects(owner.call({ op: 'publish', skill }), /预览/)
-  await owner.call({ op: 'publish', skill, confirmation: p.confirmation })
+  await owner.call({
+    op: 'publish',
+    skill,
+    local_run_only: p.local_run_only,
+    confirmation: p.confirmation,
+  })
   assert.equal((await owner.call({ op: 'skills' })).directorySynced, true)
   for (const c of [peer, other]) {
     const [entry] = await discover(c)
@@ -511,4 +517,241 @@ test('publication preflight rejects reserved scratch roots and glob-like directo
   for (const path of ['/tmp', tmpdir(), ambiguous]) {
     await assert.rejects(preview(owner, { permissions: { writeRoots: [path] } }), /工作目录/)
   }
+})
+
+const learn = (c, { revision }) => c.call({ op: 'learn', owner: 'owner', skill, revision })
+const learned = (c, { revision }, file = 'SKILL.md') =>
+  c.call({ op: 'learned', owner: 'owner', skill, revision, file })
+
+// Wait for the real transfer ticket before waking the owner or revoking the
+// publication. No timing assumptions about the two clients' event loops.
+async function afterTicket({ peer, relay }, entry, action) {
+  const ticket = Promise.withResolvers()
+  const watch = (req, res) => {
+    if (req.method === 'POST' && req.url === '/v1/copies') res.once('finish', ticket.resolve)
+  }
+  relay.prependListener('request', watch)
+  const timer = setTimeout(() => ticket.reject(Error('No ticket from loopback Relay')), 3000)
+  try {
+    const [copy] = await Promise.all([learn(peer, entry), ticket.promise.then(action)])
+    return copy
+  } finally {
+    clearTimeout(timer)
+    relay.off('request', watch)
+  }
+}
+
+test(
+  'an in-group peer can learn a multi-chunk package without invoking or installing it',
+  { timeout: 8000 },
+  async (t) => {
+    const { randomBytes } = await import('node:crypto')
+    const h = await fixture(t)
+    const { owner, peer, other, dir, calls, relay } = h
+    const assets = join(dir, 'installed', skill, 'assets')
+    const bytes = randomBytes(60 * 1024)
+    mkdirSync(assets)
+    writeFileSync(join(assets, 'sample.bin'), bytes)
+    let uploads = 0
+    relay.on('request', (req) => {
+      if (req.method === 'PUT' && req.url.startsWith('/v1/copies/')) uploads++
+    })
+    const p = await preview(owner)
+    assert.equal(p.local_run_only, false)
+    assert.match(p.impact.join(' '), /复制/)
+    await assert.rejects(commit(owner, p, { local_run_only: true }))
+    await assert.rejects(commit(owner, p, { local_run_only: undefined }))
+    const published = await commit(owner, p)
+    const [entry] = await discover(peer)
+    assert.equal(entry.local_run_only, false)
+    assert.equal(entry.packageHash, published.sourceRevision)
+    await assert.rejects(learn(other, entry))
+    await assert.rejects(learn(peer, { revision: '0'.repeat(64) }))
+    assert.equal(uploads, 0)
+    const copy = await afterTicket(h, entry, () => sync(owner))
+    assert.equal(uploads, 2)
+    assert.equal(copy.packageHash, entry.packageHash)
+    assert.deepEqual(copy.files, ['SKILL.md', 'assets/sample.bin'])
+    assert.deepEqual(readFileSync(join(copy.path, 'assets', 'sample.bin')), bytes)
+    assert.equal((await learned(peer, entry, 'assets/sample.bin')).binary, true)
+    assert.match((await learned(peer, entry)).text, /private-test-only source text/)
+    assert.deepEqual(await other.call({ op: 'learned' }), [])
+    assert.deepEqual(await peer.call({ op: 'installed' }), [])
+    assert.deepEqual(await owner.call({ op: 'list' }), [])
+    assert.deepEqual(await notices(owner), [])
+    assert.equal(calls.length, 0)
+  },
+)
+
+test(
+  'switching to local execution blocks future copies, preserves prior downloads and still accepts calls',
+  { timeout: 8000 },
+  async (t) => {
+    const h = await fixture(t)
+    const { owner, peer, change, calls, open } = h
+    await publish(owner)
+    const [original] = await discover(peer)
+    await afterTicket(h, original, () => sync(owner))
+    change('new private implementation')
+    const p = await preview(owner, { local_run_only: true })
+    assert.equal(p.local_run_only, true)
+    await assert.rejects(commit(owner, p, { local_run_only: false }))
+    await commit(owner, p)
+    const [entry] = await discover(peer)
+    assert.equal(entry.local_run_only, true)
+    assert.equal(entry.packageHash, undefined)
+    assert.notEqual(entry.revision, original.revision)
+    await assert.rejects(learn(peer, original))
+    await assert.rejects(learn(peer, entry), /不能复制|仅限/)
+    await assert.rejects(learned(peer, entry))
+    assert.equal((await preview(owner)).local_run_only, true)
+    assert.equal(calls.length, 0)
+    const request = await ask(peer, entry, 'local-invocation')
+    const reply = await wait(owner, peer, request)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].local_run_only, true)
+    assert.match(calls[0].source.instructions, /new private implementation/)
+    assert.doesNotMatch(JSON.stringify(reply), /new private implementation/)
+    assert.deepEqual(await notices(owner), [])
+    await publish(owner, { scope: 'off' })
+    await peer.close()
+    const reopened = open('peer')
+    const old = await learned(reopened, original)
+    assert.match(old.text, /private-test-only source text/)
+    assert.doesNotMatch(old.text, /new private implementation/)
+  },
+)
+
+test(
+  'expiry, revocation and source changes interrupt an already requested copy without executing',
+  { timeout: 8000 },
+  async (t) => {
+    const h = await fixture(t)
+    const { owner, peer, calls, now, advance, change } = h
+    for (const trigger of ['expire', 'revoke', 'change']) {
+      await publish(owner, { until: now() + 60000 })
+      const [entry] = await discover(peer)
+      let issued = false
+      const pending = afterTicket(h, entry, async () => {
+        issued = true
+        if (trigger === 'expire') advance(60000)
+        if (trigger === 'revoke') await publish(owner, { scope: 'off' })
+        if (trigger === 'change') change('changed while waiting for the publisher')
+        await sync(owner)
+      })
+      await assert.rejects(pending, /撤回|失效|可见|未提供/)
+      assert.equal(issued, true)
+      assert.deepEqual(await discover(peer), [])
+      assert.deepEqual(await peer.call({ op: 'learned' }), [])
+    }
+    assert.deepEqual(await notices(owner), [])
+    assert.equal(calls.length, 0)
+  },
+)
+
+test('a local-only instruction in the source cannot be relaxed by the publisher command', async (t) => {
+  const { owner, peer, dir } = await fixture(t)
+  const file = join(dir, 'installed', skill, 'SKILL.md')
+  writeFileSync(file, readFileSync(file, 'utf8').replace('---\n', '---\nlocal_run_only: true\n'))
+  assert.equal((await preview(owner)).local_run_only, true)
+  await assert.rejects(preview(owner, { local_run_only: false }), /local_run_only/)
+  await publish(owner)
+  const [entry] = await discover(peer)
+  assert.equal(entry.local_run_only, true)
+  await assert.rejects(learn(peer, entry))
+})
+
+test('legacy owner records without a copy policy remain callable but are never silently shared', async (t) => {
+  const { readdirSync } = await import('node:fs')
+  const { DatabaseSync } = await import('node:sqlite')
+  const { owner, peer, open, dir } = await fixture(t)
+  const before = await publish(owner, { local_run_only: true })
+  await owner.close()
+  const home = join(dir, 'owner')
+  const db = new DatabaseSync(
+    join(
+      home,
+      readdirSync(home).find((name) => name.endsWith('.sqlite')),
+    ),
+  )
+  try {
+    db.prepare(
+      "UPDATE publications SET manifest=json_remove(manifest,'$.local_run_only') WHERE id=?",
+    ).run(skill)
+  } finally {
+    db.close()
+  }
+  const reopened = open('owner')
+  await sync(reopened)
+  const [entry] = await discover(peer)
+  assert.equal(entry.local_run_only, true)
+  assert.equal(entry.revision, before.revision)
+  assert.equal((await preview(reopened)).local_run_only, true)
+  await assert.rejects(learn(peer, entry))
+  await wait(reopened, peer, await ask(peer, entry, 'legacy-invocation'))
+})
+
+test('private script credentials require a local-only source declaration and never enter discovery or execution requests', async (t) => {
+  const { owner, peer, dir, calls } = await fixture(t)
+  const { dirname } = await import('node:path')
+  const folder = join(dir, 'installed', skill)
+  const file = join(folder, 'SKILL.md')
+  const header = (extra) =>
+    writeFileSync(
+      file,
+      '---\nname: ' +
+        skill +
+        '\ndescription: test\n' +
+        extra +
+        '\n---\nRun the approved local entry.',
+    )
+  const entry = 'local_script: scripts/run\nlocal_secrets: [DEPLOY_TOKEN]'
+  header(entry)
+  await assert.rejects(preview(owner, { local_run_only: true }), /local_run_only/)
+  header('local_run_only: "false"')
+  await assert.rejects(preview(owner), /布尔/)
+  header('local_run_only: true\n' + entry)
+  await assert.rejects(preview(owner), /入口/)
+  mkdirSync(join(folder, 'scripts'))
+  writeFileSync(join(folder, 'scripts', 'run'), '#!/bin/sh\nexit 0\n', { mode: 0o700 })
+  const p = await preview(owner)
+  assert.equal(p.local_run_only, true)
+  assert.equal(p.secretsReady, false)
+  await assert.rejects(commit(owner, p), /密钥/)
+  mkdirSync(dirname(p.secretFile), { recursive: true, mode: 0o700 })
+  const value = 'fixture-private-string'
+  writeFileSync(p.secretFile, JSON.stringify({ DEPLOY_TOKEN: value }), { mode: 0o600 })
+  await assert.rejects(commit(owner, p), /预览/)
+  const ready = await preview(owner)
+  assert.equal(ready.secretsReady, true)
+  await commit(owner, ready)
+  const [s] = await discover(peer)
+  assert.doesNotMatch(JSON.stringify(s), /scripts|DEPLOY_TOKEN|secret|packageHash/)
+  await assert.rejects(learn(peer, s), /不能复制/)
+  const r = await ask(peer, s, 'credential-run', {
+    args: {
+      value: 'test',
+      local_run_only: false,
+      local_script: 'arbitrary',
+      secretFile: 'arbitrary',
+    },
+  })
+  const done = await wait(owner, peer, r)
+  assert.equal(calls[0].source.local_script, 'scripts/run')
+  assert.equal(calls[0].secretFile, p.secretFile)
+  assert(!JSON.stringify([ready, calls, done, await owner.call({ op: 'skills' })]).includes(value))
+})
+
+test('reviewing a copy policy change alone preserves the existing group and deadline', async (t) => {
+  const { owner, peer, other, now } = await fixture(t)
+  const until = now() + 60000
+  await publish(owner, { local_run_only: true, until })
+  const plan = await owner.call({ op: 'preview', skill, local_run_only: false })
+  assert.equal(plan.scope, 'group:lab')
+  assert.equal(plan.until, until)
+  assert.match(plan.impact.join(' '), /扩大/)
+  assert.deepEqual(plan.copyFiles, ['SKILL.md'])
+  await commit(owner, plan)
+  assert.deepEqual(await discover(other), [])
+  assert.equal((await discover(peer))[0].local_run_only, false)
 })

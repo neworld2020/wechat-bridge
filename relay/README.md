@@ -1,6 +1,6 @@
 # WANDS Relay
 
-实验室部署一份 Relay，每位受邀成员在自己的设备上运行 Bridge。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。接入后可以直接留言，技能目录默认空白。技能实现和本地后续动作留在个人设备。
+实验室部署一份 Relay，每位受邀成员在自己的设备上运行 Bridge。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。接入后可以直接留言，技能目录默认空白。技能的执行和本地后续动作留在个人设备。允许复制的技能包只在对方申请时按版本中转。
 
 ## 正式 WANDS 身份认证
 
@@ -68,8 +68,8 @@
 | --- | --- |
 | `GET /v1/me` | 返回本人的 `{id,name,groups}` |
 | `GET /v1/members` | 返回 `{members:[{id,name,aliases}]}` |
-| `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope,revision?,until?}]}` 完整替换本人目录，空数组撤销全部 |
-| `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,revision?,until?,owner}]}` |
+| `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope,revision?,until?,local_run_only?,packageHash?}]}` 完整替换本人目录，空数组撤销全部 |
+| `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,revision?,until?,local_run_only?,packageHash?,owner}]}` |
 | `GET /v1/audience?scope=group%3Ateam` | 预览共享对象，返回 `{members:[成员ID,...]}`，排除本人。可查自己的组、all 或 off，不改变发布范围 |
 | `POST /v1/inboxes/:id/requests` | 向另一位成员提交 `{skill,text,args?,allowContact?,expiresAt?,revision?}`，返回 201 和委托当前状态 |
 | `GET /v1/requests` | 返回本人参与的 `{requests:[...]}`，按创建时间倒序 |
@@ -81,12 +81,25 @@
 
 ## 发布与调用
 
-普通留言使用 `skill: "message"` 和 `allowContact: true`。保留名 `message` 不可发布。留言由接收人决定如何回复。技能的实现与执行留在发布者设备，Relay 只保存目录、委托、事件和回执。
+普通留言使用 `skill: "message"` 和 `allowContact: true`。保留名 `message` 不可发布。留言由接收人决定如何回复。技能在发布者设备执行。允许复制的包只在有请求时临时中转，不进入委托或事件记录。
 
 - `scope` 为 `all` 时覆盖全部受邀成员，`group:team` 要求双方都属于 team 组。`off` 不写入目录。`until` 为 Unix 毫秒，省略或填 null 表示不限制时间。到期后目录立即隐藏该项，领取和结果交付也会失败，即使执行设备尚未同步。
 - `revision` 是发布者提供的 64 位十六进制发布版本。发布者应在重新发布、技能或授权条件变化时生成新值，撤回后重新开放也要更换。重复同步同一份目录时保留原值。不带 revision 的目录项仅兼容既有的只读处理器。
 - 发送者可在提交时携带发现的 `revision`。省略时，Relay 在提交事务里绑定当前可用的发布版本。无权、未发布、已过期或预期版本不匹配的请求不能自动执行，之后扩大权限也不会让这些请求自动生效。显式指定版本但未能绑定时返回 `revision: null`。无法证明创建时有权的旧记录同样只允许人工处理。
 - 接收端读取的 `authorized` 表示提交时及当前均有权调用同一发布版本。`fromGroups` 用于复核本机规则。两项信息都只提供给接收端。发起人可通过 `allowContact` 允许未能自动处理的请求转给本人。人工转交只可对已发布 SKILL 作文字回复，不能转为运行许可。
+
+## 按需传输学习副本
+
+只有 `local_run_only` 明确为 false 且有 `revision` 和 `packageHash` 的技能可以复制。两者分别标识一次发布和文件内容。旧条目缺少标记时只允许委托。复制不会触发代码执行。
+
+| 接口 | 行为 |
+| --- | --- |
+| `POST /v1/copies` | 申请人指定 `owner, skill, revision`。返回 `id, phase, expiresAt`，相同的在途申请可复用 |
+| `GET /v1/device/events` | 发布者有待传任务时，额外返回 `copies`，包含当前已收偏移，与普通委托游标无关 |
+| `PUT /v1/copies/:id` | 仅发布者可传 `offset, chunk, final` 或 `decline: true`。压缩包按 Base64 字符分块，除最后一块外每块 60000 字符 |
+| `GET /v1/copies/:id` | 仅申请人可查。返回 pending、declined 或 ready。ready 同时返回 `bundle, packageHash`，领取即清除 |
+
+每次交付核对当前可见性与版本。传输最长 120 秒。撤销、资格变动、超时或服务重启会丢弃未交付的副本。Relay 应用使用内存暂存，不写入 SQLite。反向代理应关闭正文日志。已交付的副本不受后续撤回影响。
 
 ## 委托状态机
 

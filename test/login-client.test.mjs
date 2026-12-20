@@ -178,12 +178,98 @@ test('WeChat only offers one path to each read and keeps writes out of the login
       call(4, 'wands_login', { op: 'publish' }),
     ['--wechat', randomUUID()],
   )
-  const ops = (name) => list.result.tools.find((t) => t.name === name).inputSchema.properties.op.enum
+  const ops = (name) =>
+    list.result.tools.find((t) => t.name === name).inputSchema.properties.op.enum
   assert.deepEqual(ops('wands_login'), ['access', 'login'])
-  assert.deepEqual(ops('wands_collaboration'), ['sync', 'seen', 'publish', 'request', 'respond', 'stop'])
+  assert.deepEqual(ops('wands_collaboration'), [
+    'sync',
+    'seen',
+    'publish',
+    'learn',
+    'request',
+    'respond',
+    'stop',
+  ])
   assert.ok(ops('wands_lookup').includes('skills'))
   assert.deepEqual(read(skills), { skills: [] })
   assert.equal(duplicate.error.code, -32602)
   assert.equal(write.error.code, -32602)
   assert.deepEqual(seen, ['skills'])
+})
+
+test('learning and publishing use the guarded write tool, reading a copy never writes', async (t) => {
+  const { listen, mcp } = fixture(t)
+  const turn = randomUUID()
+  const seen = []
+  await listen('login.sock', (cmd, ref) => {
+    seen.push([cmd, ref])
+    return { op: cmd.op }
+  })
+  const id = { owner: 'lin', skill: 'sample', revision: 'a'.repeat(64) }
+  const operations = [
+    ['wands_lookup', { op: 'preview', skill: id.skill, local_run_only: true }],
+    ['wands_collaboration', { op: 'publish', skill: id.skill, local_run_only: false }],
+    ['wands_collaboration', { op: 'publish', skill: id.skill, scope: 'off' }],
+    ['wands_collaboration', { op: 'learn', ...id }],
+    ['wands_lookup', { op: 'learned' }],
+    ['wands_lookup', { op: 'learned', owner: id.owner, skill: id.skill }],
+    ['wands_lookup', { op: 'learned', ...id, file: 'scripts/entry.mjs', offset: 12 }],
+  ]
+  const [list, ...results] = await mcp(
+    rpc(1, 'tools/list') + operations.map(([tool, args], i) => call(i + 2, tool, args)).join(''),
+    ['--wechat', turn],
+  )
+  for (const name of ['wands_lookup', 'wands_collaboration']) {
+    const { properties } = list.result.tools.find((t) => t.name === name).inputSchema
+    assert.equal(properties.local_run_only.type, 'boolean')
+    assert.equal(properties.op.enum.includes('learned'), name === 'wands_lookup')
+    assert.equal(properties.op.enum.includes('learn'), name === 'wands_collaboration')
+  }
+  assert.deepEqual(
+    results.map((result) => read(result).op),
+    operations.map(([, cmd]) => cmd.op),
+  )
+  assert.deepEqual(
+    seen,
+    operations.map(([, cmd]) => [cmd, turn]),
+  )
+})
+
+test('a malformed sharing command cannot broaden access or execute a learning request', async (t) => {
+  const { listen, mcp, dir } = fixture(t)
+  let count = 0
+  await listen('login.sock', () => ++count)
+  await listen('agent.sock', () => ++count)
+  const learn = { op: 'learn', owner: 'lin', skill: 'sample', revision: 'a'.repeat(64) }
+  const readCopy = { ...learn, op: 'learned' }
+  const invalid = [
+    { op: 'publish', skill: learn.skill },
+    { op: 'publish', skill: learn.skill, local_run_only: 'false' },
+    { op: 'preview', skill: learn.skill, local_run_only: 0 },
+    { ...learn, revision: undefined },
+    { ...learn, args: { run: true } },
+    { ...learn, owner: '' },
+    { ...learn, local_run_only: false },
+    { ...readCopy, offset: -1 },
+    { ...readCopy, file: '../SKILL.md' },
+    { ...readCopy, file: '/SKILL.md' },
+    { op: 'learned', file: 'SKILL.md' },
+  ]
+  const blocked = await mcp(
+    call(1, 'wands_lookup', learn) +
+      call(2, 'wands_collaboration', readCopy) +
+      invalid
+        .map((cmd, i) =>
+          call(
+            i + 3,
+            ['learned', 'preview'].includes(cmd.op) ? 'wands_lookup' : 'wands_collaboration',
+            cmd,
+          ),
+        )
+        .join(''),
+    ['--wechat', randomUUID()],
+  )
+  assert(blocked.every((frame) => frame.error.code === -32602))
+  for (const cmd of invalid) await assert.rejects(invoke(cmd, dir), /技能共享参数/)
+  assert.equal(count, 0)
 })

@@ -468,7 +468,7 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
   assert.deepEqual(await song.call({ op: 'list' }), [])
 })
 
-test('owner publishes and withdraws an installed skill via MCP, only public fields reach a peer', async (t) => {
+test('MCP distinguishes invoking from learning, an explicitly copied version survives withdrawal', async (t) => {
   const [lin, song] = await setup(t)
   const root = join(song.dir, 'private-skills')
   const skill = 'test-write'
@@ -482,30 +482,32 @@ test('owner publishes and withdraws an installed skill via MCP, only public fiel
   await song.configure({ skillRoots: [root] })
   await lin.service()
   await song.service()
-  async function call(cmd) {
-    const { stdout } = await song.run(
+  async function call(cmd, device = song) {
+    const write = ['publish', 'learn'].includes(cmd.op)
+    const { stdout } = await device.run(
       mcp,
-      initialize +
-        initialized +
-        tool(1, cmd, cmd.op === 'publish' ? 'wands_collaboration' : 'wands_lookup'),
+      initialize + initialized + tool(1, cmd, write ? 'wands_collaboration' : 'wands_lookup'),
     )
-    const { result } = JSON.parse(stdout.trim().split('\n').at(-1))
-    assert.ok(!result.isError, JSON.stringify(result))
+    const { result, error } = JSON.parse(stdout.trim().split('\n').at(-1))
+    assert.equal(error, undefined)
+    if (result.isError) throw Error(result.content[0].text)
     return JSON.parse(result.content[0].text)
   }
   assert.deepEqual(await call({ op: 'installed' }), [
-    { id: skill, description: '演示写入', state: 'unpublished' },
+    { id: skill, description: '演示写入', state: 'unpublished', local_run_only: false },
   ])
   assert.deepEqual(await lin.cli({ op: 'discover' }), [])
   const options = {
     skill,
     scope: 'all',
     description: '演示',
+    local_run_only: true,
     permissions: { network: true, writeRoots: [] },
   }
   const preview = await call({ op: 'preview', ...options })
   assert.deepEqual(preview.audience, ['lin'])
   assert.deepEqual(preview.permissions, options.permissions)
+  assert.equal(preview.local_run_only, true)
   assert.match(preview.impact.join(' '), /反复调用/)
   assert.doesNotMatch(JSON.stringify(preview), /private-manual/)
   const grant = await call({ op: 'publish', ...options, confirmation: preview.confirmation })
@@ -516,12 +518,34 @@ test('owner publishes and withdraws an installed skill via MCP, only public fiel
       id: skill,
       description: '演示',
       scope: 'all',
+      local_run_only: true,
       revision: grant.revision,
       until: null,
     },
   ])
+  const local = { op: 'learn', owner: 'song', skill, revision: grant.revision }
+  await assert.rejects(call(local, lin))
+  assert.deepEqual(await call({ op: 'learned' }, lin), [])
+  const portable = { ...options, local_run_only: false }
+  const proposal = await call({ op: 'preview', ...portable })
+  assert.equal(proposal.local_run_only, false)
+  const revised = await call({ op: 'publish', ...portable, confirmation: proposal.confirmation })
+  const [entry] = await call({ op: 'discover' }, lin)
+  assert.equal(entry.local_run_only, false)
+  assert.equal(entry.revision, revised.revision)
+  assert.notEqual(entry.revision, grant.revision)
+  assert.doesNotMatch(JSON.stringify(entry), /private-manual|private-skills/)
+  const ref = { owner: entry.owner, skill: entry.id, revision: entry.revision }
+  const saved = await call({ op: 'learn', ...ref }, lin)
+  assert.equal(saved.packageHash, entry.packageHash)
+  assert.deepEqual(saved.files, ['SKILL.md'])
+  assert.deepEqual(await call({ op: 'installed' }, lin), [])
+  assert.deepEqual(await call({ op: 'list' }, lin), [])
   const off = { skill, scope: 'off' }
   const { confirmation } = await call({ op: 'preview', ...off })
   assert.equal((await call({ op: 'publish', ...off, confirmation })).state, 'off')
   assert.deepEqual(await lin.cli({ op: 'discover' }), [])
+  const copy = await call({ op: 'learned', ...ref }, lin)
+  assert.equal(copy.file, 'SKILL.md')
+  assert.match(copy.text, /private-manual/)
 })

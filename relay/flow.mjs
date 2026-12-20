@@ -30,7 +30,7 @@ export function check(value, reason = 'invalid_body', status = 400) {
 }
 export const idOk = (value) =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}$/.test(value)
-const revisionOk = (v) => typeof v === 'string' && /^[a-fA-F0-9]{64}$/.test(v)
+export const revisionOk = (v) => typeof v === 'string' && /^[a-fA-F0-9]{64}$/.test(v)
 const isObject = (value) => !!value && !Array.isArray(value) && typeof value === 'object'
 const validText = (text) => typeof text === 'string' && text.length <= 16384
 export function checkFields(data, fields) {
@@ -62,9 +62,30 @@ export function checkSkills({ groups }, body) {
   check(Array.isArray(body.skills))
   const seen = new Set()
   for (const item of body.skills) {
-    checkFields(item, ['id', 'description', 'scope', 'revision', 'until'])
+    checkFields(item, [
+      'id',
+      'description',
+      'scope',
+      'revision',
+      'until',
+      'local_run_only',
+      'packageHash',
+    ])
     check(idOk(item.id) && item.id !== 'message' && !seen.has(item.id), 'invalid_skill')
     check(item.revision === undefined || revisionOk(item.revision), 'invalid_revision')
+    // An older catalog has no consent to transfer code, even with a revision.
+    check(
+      item.local_run_only === undefined || typeof item.local_run_only === 'boolean',
+      'invalid_copy_policy',
+    )
+    check(
+      item.local_run_only === false
+        ? item.revision &&
+            typeof item.packageHash === 'string' &&
+            /^[a-f0-9]{64}$/.test(item.packageHash)
+        : item.packageHash === undefined,
+      'invalid_package_hash',
+    )
     check(
       item.until == null || (Number.isSafeInteger(item.until) && item.until >= 0),
       'invalid_until',

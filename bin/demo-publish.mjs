@@ -68,6 +68,7 @@ console.log('recorded '+word)`,
   assert.equal((await a({ op: 'installed' }))[0].id, name)
   const plan = {
     skill: name,
+    local_run_only: true,
     scope: 'group:demo',
     permissions: { writeRoots: [output], network: false },
   }

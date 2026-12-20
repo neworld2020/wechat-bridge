@@ -40,6 +40,39 @@ export function validNotificationArgs(command) {
   )
 }
 
+// Learning can only copy a specific published version. Reading an existing
+// snapshot cannot supply another destination or opt it into execution.
+export function validSharingArgs(command) {
+  const { op, owner, skill, revision, local_run_only, file, offset } = command
+  if (op === 'publish' && command.scope !== 'off' && typeof local_run_only !== 'boolean')
+    return false
+  if (
+    local_run_only !== undefined &&
+    (!['preview', 'publish'].includes(op) || typeof local_run_only !== 'boolean')
+  )
+    return false
+  if (op !== 'learn' && op !== 'learned') return file === undefined && offset === undefined
+  const fields = ['op', 'owner', 'skill', 'revision']
+  if (op === 'learned') fields.push('file', 'offset')
+  if (Object.keys(command).some((key) => !fields.includes(key))) return false
+  const identifier = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9_.:@-]{0,127}$/i.test(id)
+  if ((owner !== undefined && !identifier(owner)) || (skill !== undefined && !identifier(skill)))
+    return false
+  if (op === 'learned' && revision === undefined && file === undefined && offset === undefined)
+    return true
+  return (
+    !!owner &&
+    !!skill &&
+    typeof revision === 'string' &&
+    /^[a-f0-9]{64}$/i.test(revision) &&
+    (offset === undefined || (Number.isSafeInteger(offset) && offset >= 0)) &&
+    (file === undefined ||
+      (typeof file === 'string' &&
+        !/[\\\p{C}]/u.test(file) &&
+        file.split('/').every((part) => part && !part.startsWith('.'))))
+  )
+}
+
 // Keep routing state, device keys and addresses out of the tool response.
 function publicResult(op, result) {
   const delivery = ({ wechat, bark }) => {
@@ -72,6 +105,10 @@ function call(command, dir, turn) {
     const access = command?.op === 'access' || command?.op === 'login'
     if (access && Object.keys(command).length !== 1) throw Error('登录工具只接受 op。')
     if (command && !validNotificationArgs(command)) throw Error('本人通知参数无效。')
+    if (command && !validSharingArgs(command))
+      throw Error(
+        '请核对技能共享参数。发布须按预览指定 local_run_only，学习须指定共享者、技能和版本。',
+      )
     const gateway = access || Boolean(turn)
     const req = request(
       {
@@ -83,8 +120,10 @@ function call(command, dir, turn) {
           'X-Wands-Agent': '1',
           ...(turn ? { 'X-Wands-Turn': turn } : {}),
         },
-        // The local sign-in window stays open for up to three minutes.
-        signal: AbortSignal.timeout(command?.op === 'login' ? 205000 : 45000),
+        // Allow time for the sign-in window or an on-demand transfer from the publisher.
+        signal: AbortSignal.timeout(
+          command?.op === 'login' ? 205000 : command?.op === 'learn' ? 150000 : 45000,
+        ),
       },
       (res) => {
         const data = []
@@ -116,9 +155,11 @@ function call(command, dir, turn) {
         : '本机尚未接通 WANDS 协作服务，请确认登录和启动状态。'
       const unknown = access
         ? '未收到 WANDS 登录结果，请检查当前登录状态。'
-        : command?.op === 'notify'
-          ? '未收到通知回执，请先查看最近通知，勿换键重发。'
-          : '未收到本机回执，请先核对操作结果，勿重复提交。'
+        : command?.op === 'learn'
+          ? '未收到学习副本的回执，请先用 learned 核对是否已保存。'
+          : command?.op === 'notify'
+            ? '未收到通知回执，请先查看最近通知，勿换键重发。'
+            : '未收到本机回执，请先核对操作结果，勿重复提交。'
       reject(Error(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? unavailable : unknown))
     })
     req.end(JSON.stringify(command))

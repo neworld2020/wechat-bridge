@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
 import { serveMobile } from './mobile-assets.mjs'
+import { copyTransfers } from './copies.mjs'
 import { deviceGrants } from './device.mjs'
 import { identities } from './auth.mjs'
 import { audience, check, Problem } from './flow.mjs'
@@ -37,11 +38,16 @@ async function readBody(req) {
   return value
 }
 
-function dispatch(store, member, method, url, key, body) {
+function dispatch(store, copies, member, method, url, key, body) {
   const now = store.now()
   store.sweep(now)
+  copies.prune()
   const path = url.pathname
   const actor = member.id
+  if (method === 'POST' && path === '/v1/copies') return copies.start(actor, body)
+  const copy = /^\/v1\/copies\/([^/]+)$/.exec(path)
+  if (copy && method === 'GET') return copies.read(actor, copy[1])
+  if (copy && method === 'PUT') return copies.upload(actor, copy[1], body)
   if (method === 'GET') {
     if (path === '/v1/me') return { id: member.id, name: member.name, groups: member.groups }
     if (path === '/v1/members')
@@ -62,12 +68,19 @@ function dispatch(store, member, method, url, key, body) {
     if (path === '/v1/device/events') {
       const cursor = url.searchParams.get('after') ?? '0'
       check(/^\d+$/.test(cursor), 'invalid_cursor')
-      return store.events(actor, Number(cursor))
+      const data = store.events(actor, Number(cursor))
+      const jobs = copies.pending(actor)
+      if (jobs.length) data.copies = jobs
+      return data
     }
     const one = /^\/v1\/requests\/([^/]+)$/.exec(path)
     if (one) return store.read(actor, one[1])
   }
-  if (method === 'PUT' && path === '/v1/capabilities') return store.publish(member, body)
+  if (method === 'PUT' && path === '/v1/capabilities') {
+    const catalog = store.publish(member, body)
+    copies.prune(actor)
+    return catalog
+  }
   if (method === 'POST') {
     const to = /^\/v1\/inboxes\/([^/]+)\/requests$/.exec(path)
     if (to) {
@@ -94,6 +107,7 @@ export function createRelay(options) {
     options.now ?? Date.now,
     options.retentionDays,
   )
+  const copies = copyTransfers(store)
   const devices = identity.directoryMember && deviceGrants(store, identity)
   const server = createServer(
     { requestTimeout: 15000, headersTimeout: 10000 },
@@ -129,19 +143,38 @@ export function createRelay(options) {
         const body = mutating ? await readBody(req) : undefined
         // Authorize after reading the body so a slow transfer cannot hold
         // an old membership snapshot across a revocation.
-        const member = await (devices?.actor ?? authenticate)(req.headers.authorization, mutating)
-        const data = dispatch(store, member, req.method, url, req.headers['idempotency-key'], body)
+        // Reading a bundle releases source code. Refresh the directory just
+        // as for writes, even when a previous poll returned pending.
+        const copy = url.pathname.startsWith('/v1/copies/')
+        if (copy) res.setHeader('X-Accel-Buffering', 'no')
+        const fresh = mutating || copy
+        const member = await (devices?.actor ?? authenticate)(req.headers.authorization, fresh)
+        const data = dispatch(
+          store,
+          copies,
+          member,
+          req.method,
+          url,
+          req.headers['idempotency-key'],
+          body,
+        )
         res.statusCode =
           req.method === 'POST' && url.pathname.startsWith('/v1/inboxes/') ? 201 : 200
         res.end(JSON.stringify(data))
       } catch (error) {
+        // A directory refresh may have removed a participant while authenticating.
+        // Invalidate the copy even if that caller was rejected before dispatch.
+        copies.prune()
         const known = error instanceof Problem
         res.statusCode = known ? error.status : 500
         res.end(JSON.stringify({ error: known ? error.message : 'relay_unavailable' }))
       }
     },
   )
-  server.once('close', () => store.db.close())
+  server.once('close', () => {
+    copies.close()
+    store.db.close()
+  })
   return server
 }
 

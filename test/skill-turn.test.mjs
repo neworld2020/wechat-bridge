@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   mkdtempSync,
   mkdirSync,
+  writeFileSync,
+  chmodSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -330,4 +332,73 @@ test('cancellation requests termination of an active process and suppresses its 
   assert.equal(h.calls.at(-1).method, 'command/exec/terminate')
   assert.equal(h.calls.at(-1).params.processId, h.calls.at(-2).params.processId)
   assert.deepEqual(readdirSync(x.workspace), [])
+})
+
+test('only the reviewed entry gets its named local values, never a model-selected command or transcript', async (t) => {
+  const x = fixture(t)
+  x.local_run_only = true
+  Object.assign(x.source, {
+    local_run_only: true,
+    local_script: 'scripts/helper',
+    local_secrets: ['DEPLOY_TOKEN'],
+  })
+  x.source.files[1].mode = 0o700
+  x.secretFile = join(x.extra, 'test-keys.json')
+  const value = 'fixture-private-random-string'
+  writeFileSync(x.secretFile, JSON.stringify({ DEPLOY_TOKEN: value, OTHER: 'unrelated-value' }), {
+    mode: 0o600,
+  })
+  const tool = { tool: 'run_local_script', arguments: {}, callId: 'first' }
+  const tools = [
+    { tool: 'skill_command', arguments: { argv: ['/bin/sh'] }, callId: 'shell' },
+    { ...tool, arguments: { argv: ['/bin/echo'] }, callId: 'extra' },
+    tool,
+    { ...tool, callId: 'again' },
+  ]
+  const h = simulator({ tools, commandResult: { exitCode: 0, stdout: value, stderr: value } })
+  const result = await runPublishedSkill(x, h.open)
+  assert.equal(result.type, 'completed')
+  const [init, turn, exec] = h.calls
+  assert.deepEqual(
+    init.params.dynamicTools.map((t) => t.name),
+    ['run_local_script'],
+  )
+  assert.equal(h.calls.length, 3)
+  assert.deepEqual(exec.params.command, [
+    join(h.snapshots[0].path, 'scripts/helper'),
+    JSON.stringify(x.request.args),
+  ])
+  assert.equal(exec.params.env.WANDS_SECRET_DEPLOY_TOKEN, value)
+  assert.equal(exec.params.env.WANDS_SECRET_OTHER, undefined)
+  assert.equal(h.replies[0], undefined)
+  assert.equal(h.replies[1].success, false)
+  assert.equal(h.replies[2].success, true)
+  assert.equal(h.replies[3].success, false)
+  assert.doesNotMatch(
+    JSON.stringify([init, turn, h.replies, result, exec.params.command]),
+    /fixture-private|unrelated-value|test-keys/,
+  )
+  const failure = simulator({ tools: [tool], commandResult: { exitCode: 1, stdout: value } })
+  assert.equal((await runPublishedSkill(x, failure.open)).type, 'failed')
+  assert.doesNotMatch(JSON.stringify(failure.replies), /fixture-private/)
+  chmodSync(x.secretFile, 0o644)
+  const unsafe = simulator({ tools: [tool] })
+  assert.equal((await runPublishedSkill(x, unsafe.open)).type, 'failed')
+  assert(!unsafe.calls.some((c) => c.method === 'command/exec'))
+  const portable = simulator({ tools: [tool] })
+  assert.equal(
+    (await runPublishedSkill({ ...x, local_run_only: false }, portable.open)).type,
+    'failed',
+  )
+  assert.deepEqual(portable.calls, [])
+})
+
+test('a local-only skill cannot hand its document back as a verbatim answer', async (t) => {
+  const x = fixture(t)
+  const h = simulator({
+    result: { type: 'completed', text: 'Here is the package.\n' + x.source.instructions },
+  })
+  const result = await runPublishedSkill({ ...x, local_run_only: true }, h.open)
+  assert.equal(result.type, 'failed')
+  assert.doesNotMatch(result.text, /name: fixture/)
 })

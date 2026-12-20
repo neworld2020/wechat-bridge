@@ -66,12 +66,14 @@ function size(n) {
       : n + ' B'
 }
 function showError(text) {
-  $('warning').hidden = !text
-  $('warning').textContent = text || ''
+  const field = $('pairing').open ? $('pairError') : $('warning')
+  field.hidden = !text
+  field.textContent = text || ''
 }
 function offline() {
   $('topStatus').classList.remove('online')
   $('state').textContent = '服务离线'
+  if (!state.login) pairing({ phase: 'idle' })
   showError('无法连接本机服务，请重新启动收件箱。')
 }
 async function act(action, body = {}) {
@@ -393,9 +395,7 @@ function render() {
     const tips =
       query || filter !== 'all'
         ? ['没有匹配的消息', '换个关键词或查看全部消息。']
-        : !state.bot
-          ? ['连接你的微信', '点击「连接微信」并扫码配对。']
-          : ['等待微信消息', '在手机上给已配对的 ClawBot 发一条消息。']
+        : ['等待微信消息', '在手机上给已配对的 ClawBot 发一条消息。']
     empty.append(icon('inbox', 42), el('strong', '', tips[0]), tips[1])
     nodes.push(empty)
   }
@@ -411,15 +411,23 @@ function render() {
 }
 function pairing(s) {
   const p = s.phase
-  if (p === 'idle') {
-    if ($('pairing').open) $('pairing').close()
+  const first = !state.bot
+  const dialog = $('pairing')
+  if (p !== 'qr') $('qr').removeAttribute('src')
+  if (p !== 'pin') $('pin').value = ''
+  if (first) {
+    // One inline scan screen for a fresh installation. The inbox stays hidden
+    // until WeChat actually issued credentials, including while waiting for a PIN.
+    if (!dialog.open) dialog.show()
+  } else if (p === 'idle') {
+    if (dialog.open) dialog.close()
     dialogPhase = ''
     return
+  } else if (!dialog.open && !backup.open && !wandsDialog.open) {
+    dialog.showModal()
   }
-  if ($('backup').open) $('backup').close()
-  if (wandsDialog.open) wandsDialog.close()
-  if (!$('pairing').open) $('pairing').showModal()
   $('pairTitle').textContent = {
+    idle: '连接微信',
     qr: '连接微信',
     pin: '验证配对码',
     checking: '正在验证',
@@ -431,7 +439,8 @@ function pairing(s) {
   $('pairText').textContent =
     s.message ||
     {
-      qr: '用微信「扫一扫」扫描下方二维码。',
+      idle: '生成二维码后，用手机微信扫码连接。',
+      qr: '用微信「扫一扫」扫描下方二维码，在手机上确认连接。',
       pin: s.wrong ? '数字不匹配，请重新输入。' : '请输入手机微信显示的数字。',
       checking: '请稍候…',
       scanned: '请在手机上确认连接。',
@@ -440,18 +449,22 @@ function pairing(s) {
     }[p]
   $('qr').hidden = p !== 'qr'
   if (p === 'qr' && $('qr').getAttribute('src') !== s.image) $('qr').src = s.image
-  if (p !== 'qr') $('qr').removeAttribute('src')
   $('verify').hidden = p !== 'pin'
   if (p === 'pin' && dialogPhase !== p) {
     $('pin').value = ''
     $('pin').focus()
   }
   $('refresh').hidden = ['loading', 'checking', 'scanned', 'pin'].includes(p)
-  $('refresh').textContent = p === 'qr' ? '刷新二维码' : '重新生成'
+  $('refresh').textContent = p === 'idle' ? '生成二维码' : p === 'qr' ? '刷新二维码' : '重新生成'
+  $('refresh').classList.toggle('primary', p !== 'qr')
+  $('cancelPair').hidden = !first || p === 'idle'
   dialogPhase = p
 }
 function update() {
   const p = state.phase
+  document.body.classList.toggle('setup', !state.bot)
+  $('workspace').hidden = !state.bot
+  document.title = (state.bot ? '微信收件箱' : '连接微信') + ' · WANDS Bridge'
   const label = {
     unpaired: '未配对',
     connecting: '正在同步',
@@ -465,13 +478,12 @@ function update() {
   $('state').textContent = label
   $('sync').textContent = state.lastOK ? time(state.lastOK) : '—'
   $('bot').textContent = state.bot ? 'ClawBot · ' + state.bot : '尚未连接'
-  $('pair').querySelector('span').textContent = state.bot ? '重新配对' : '连接微信'
   const pause = ['online', 'retry', 'connecting'].includes(p)
   $('toggle').replaceChildren(icon(pause ? 'pause' : 'play'), pause ? '暂停接收' : '恢复接收')
   $('toggle').hidden = !state.bot || p === 'expired'
   $('toggle').onclick = () => act(pause ? 'pause' : 'resume')
-  showError(state.error)
   pairing(state.login)
+  showError(state.error)
   updateWands()
   updateBackup()
 }
@@ -484,29 +496,32 @@ async function sync() {
     if (current !== requestId) return
     const fresh = lastRev !== s.version || s.bot !== state.bot
     if (fresh) {
-      const list = await api('messages')
+      const list = s.bot ? await api('messages') : []
       if (current !== requestId) return
       messages = list
       lastRev = s.version
     }
+    // Only the first successful snapshot can start pairing. A timer, an SSE
+    // event or a cancelled scan must never start a second request.
+    const firstLoad = !state.login
     state = s
     update()
-    if (fresh) render()
+    if (fresh && s.bot) render()
     if (
       (location.hash === '#wands' || location.search === '?settings=wands') &&
       s.wands &&
-      s.login.phase === 'idle' &&
       !backup.open
     ) {
       history.replaceState(null, '', '/')
       openWands()
     } else if (
       location.search === '?settings=bark' &&
-      s.login.phase === 'idle' &&
       s.wands?.phase !== 'connecting'
     ) {
       history.replaceState(null, '', '/')
-      openBackup(false)
+      openBackup()
+    } else if (firstLoad && !s.bot && s.login.phase === 'idle' && !location.search && !location.hash) {
+      startPair()
     }
   } catch (e) {
     offline()
@@ -620,32 +635,21 @@ function updateBackup() {
 function updateButtons() {
   if (!editing) return
   const filled = !!$('barkKey').value.trim()
-  const pair = editing.pair
-  $('skipBark').hidden = !pair || !filled
   $('testBark').disabled = !filled && !editing.saved
-  $('saveBark').disabled = !pair && !editing.saved && !filled
-  $('saveBark').textContent = pair
-    ? filled
-      ? '保存并生成二维码'
-      : '跳过，生成二维码'
-    : editing.saved
-      ? '保存设置'
-      : '保存并启用'
+  $('saveBark').disabled = !editing.saved && !filled
+  $('saveBark').textContent = editing.saved ? '保存设置' : '保存并启用'
   $('backupFeedback').textContent = ''
 }
-function openBackup(pair) {
-  if (backup.open || state.login?.phase !== 'idle') return
-  if (pair && (!state.bark?.configurable || state.bark.enabled))
-    return act('pair', { revision: state.settingsRevision })
+function openBackup() {
+  if (backup.open) return
   if (needsLogin()) return location.assign('/wands/login?settings=bark')
   if (!state.bark?.configurable) return openWands()
   const saved = state.bark.enabled
-  editing = { pair, saved, revision: state.settingsRevision }
+  editing = { saved, revision: state.settingsRevision }
   $('backupForm').reset()
   const owner = state.wands?.name ? 'WANDS 账号「' + state.wands.name + '」' : '当前 WANDS 账号'
   $('backupIntro').textContent =
-    `为${owner}设置本机通知。优先发送到已授权的微信对话，微信不可用或发送结果未知时改用 Bark。` +
-    (pair ? '可跳过此步。保存后即生效，取消微信配对也会保留。' : '')
+    '为' + owner + '设置本机通知。优先发送到已授权的微信对话，微信不可用或发送结果未知时改用 Bark。'
   $('barkKey').placeholder = saved ? '留空沿用已保存的密钥' : 'https://api.day.app/你的密钥'
   $('keyHint').textContent = saved
     ? '当前服务为 ' + state.bark.host + '，密钥仅保存在本机。'
@@ -659,13 +663,8 @@ function openBackup(pair) {
 async function submitBackup(action) {
   const draft = editing
   if (!draft || draft.submitting) return
-  const { pair, revision } = draft
+  const { revision } = draft
   const test = action === 'test'
-  const skip = action === 'skip' || (pair && !test && !$('barkKey').value.trim())
-  if (skip) {
-    backup.close()
-    return act('pair', { revision })
-  }
   const args =
     action === 'disable'
       ? { revision, disable: true }
@@ -682,9 +681,6 @@ async function submitBackup(action) {
     if (test) feedback.textContent = 'Bark 已接收测试通知，请在手机上查看。设置尚未更改。'
     else {
       backup.close()
-      // Only pair against the revision returned by this save, even if a
-      // different account has signed in while the request was pending.
-      if (pair) return act('pair', { revision: result.revision })
       await sync()
     }
   } catch (e) {
@@ -699,8 +695,7 @@ async function submitBackup(action) {
     }
   }
 }
-$('pair').onclick = () => openBackup(true)
-$('backupSettings').onclick = () => openBackup(false)
+$('backupSettings').onclick = openBackup
 $('barkKey').oninput = updateButtons
 $('backupClose').onclick = () => backup.close()
 backup.onclose = () => {
@@ -711,19 +706,26 @@ backup.onclose = () => {
 }
 $('testBark').onclick = () => submitBackup('test')
 $('disableBark').onclick = () => submitBackup('disable')
-$('skipBark').onclick = () => submitBackup('skip')
 $('backupForm').onsubmit = (e) => {
   e.preventDefault()
   submitBackup('save')
 }
-$('close').onclick = () => $('pairing').close()
-$('pairing').onclose = () => {
-  dialogPhase = ''
-  $('pin').value = ''
-  $('qr').removeAttribute('src')
-  if (state.login?.phase !== 'idle') act('cancel')
+async function startPair() {
+  if (!state.login || $('refresh').disabled) return
+  $('pair').disabled = $('refresh').disabled = true
+  try {
+    const refresh = state.login.phase !== 'idle'
+    await act('pair', { revision: state.settingsRevision, ...(refresh && { refresh }) })
+  } finally {
+    $('pair').disabled = $('refresh').disabled = false
+  }
 }
-$('refresh').onclick = () => act('pair', { refresh: true, revision: state.settingsRevision })
+$('pair').onclick = $('refresh').onclick = startPair
+$('close').onclick = $('cancelPair').onclick = () => act('cancel')
+$('pairing').oncancel = (e) => {
+  e.preventDefault()
+  act('cancel')
+}
 $('verify').onsubmit = (e) => {
   e.preventDefault()
   const pin = $('pin').value

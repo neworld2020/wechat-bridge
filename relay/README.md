@@ -4,11 +4,12 @@
 
 ## 正式 WANDS 身份认证
 
-实验室的生产地址为 `https://app.wands.hk/api/bridge`，使用[动态目录配置](../deploy/relay.example.json)和[部署说明](../deploy/README.md)。用户从[本机设置](http://127.0.0.1:17326/?settings=wands)登录，不用手动申请设备密钥。
+实验室的生产地址为 `https://app.wands.hk/api/bridge`，使用[动态目录配置](../deploy/relay.example.json)和[部署说明](../deploy/README.md)。用户在微信中按需打开一次性链接，或从[本机设置](http://127.0.0.1:17326/?settings=wands)登录。
 
-- 同时配置同源的 `wandsDirectoryUrl` 和 `wandsVerifyUrl`，只允许 HTTPS 或本机回环 HTTP。此模式不能混用 `members`、设备密钥或固定身份。使用 `wandsExcludeIds` 显式排除共享账号的 UUID。
-- 每次身份验证由 WANDS 的 GET `/auth/verify` 决定，结合 GET `/users` 目录校验 UUID、在组状态和角色。目录包含所有有资格的成员，返回给用户的成员字段仅有 ID、姓名和别名。全体成员属于 `wands` 组。角色不授予管理中转的能力。
+- 同时配置同源的 `wandsDirectoryUrl` 和 `wandsVerifyUrl`，只允许 HTTPS 或本机回环 HTTP。此模式不能混用 `members`、预设设备密钥或固定身份。使用 `wandsExcludeIds` 显式排除共享账号的 UUID。
+- WANDS 访问令牌的验证由 GET `/auth/verify` 决定，结合 GET `/users` 目录校验 UUID、在组状态和角色。目录包含所有有资格的成员，返回给用户的成员字段仅有 ID、姓名和别名。全体成员属于 `wands` 组。角色不授予管理中转的能力。
 - 查询可复用最长 45 秒的成员目录和验证结果，按令牌摘要索引且不超过 JWT 过期时间。没有有效过期信息的令牌逐次验证。写入前重新拉取成员目录，身份服务不可用时停止受理需要重新核验的操作。不得把刷新凭据或密码发给 Relay。
+- 手机授权只在动态目录模式提供。手机在 `/mobile/` 使用 WANDS 登录，Mac 仅收到 Bridge 限定凭据。中转为这类凭据保存摘要、成员、角色和到期时间，最长 30 天，仍要核对目录中的成员状态和角色。
 - 现有静态名单配置仍可用于独立部署和本地调试。下列设备密钥步骤只适用于静态模式。
 
 ## 在本机启动
@@ -59,7 +60,9 @@
 
 ## HTTP 协议
 
-所有请求使用 `Authorization: Bearer <token>`，写入使用 JSON。请求体上限 64 KiB，嵌套最多 16 层，单条文本上限 16384 个 UTF-16 代码单元。成员 ID 与技能 ID 以英文字母或数字开头，可包含 `_.:@-`，最长 128 字符。服务保留成员 ID `relay`。
+手机授权使用 `POST /v1/device/{操作}`，以 JSON 传参。`start` 生成独立的手机票据和设备票据，3 分钟有效。手机端使用 `inspect` 查询、`decline` 取消或带 WANDS 访问令牌调用 `approve`。Mac 用设备票据 `poll` 领取结果，接通后调用 `finish` 确认。仅首次登录或重新登录签发设备凭据，为新对话授权时须核对同一身份。待授权记录只在内存中，超时或重启会失效。`revoke` 使用设备凭据本身注销。
+
+下表中的协作请求使用 `Authorization: Bearer <token>`，写入使用 JSON。请求体上限 64 KiB，嵌套最多 16 层，单条文本上限 16384 个 UTF-16 代码单元。成员 ID 与技能 ID 以英文字母或数字开头，可包含 `_.:@-`，最长 128 字符。服务保留成员 ID `relay`。
 
 | 请求 | 行为 |
 | --- | --- |
@@ -74,7 +77,7 @@
 | `POST /v1/requests/:id/updates` | 提交 `{version,action,text?,args?,data?}`，返回更新后的委托 |
 | `GET /v1/device/events?after=N` | 返回当前成员可见的 `{events:[{seq,requestId,version}]}`，每页最多 100 条 |
 
-每次 POST 必须带 `Idempotency-Key`，长度 1 到 180 个可见 ASCII 字符，不含空格。每项新操作使用新的随机键，网络重试复用原键和相同内容。服务按身份去重，忽略对象键顺序。相同提交返回原委托的最新状态，复用键发送不同操作会返回 409。成功状态、事件和去重记录在同一事务中写入。
+上表中的委托 POST 必须带 `Idempotency-Key`，长度 1 到 180 个可见 ASCII 字符，不含空格。每项新操作使用新的随机键，网络重试复用原键和相同内容。服务按身份去重，忽略对象键顺序。相同提交返回原委托的最新状态，复用键发送不同操作会返回 409。成功状态、事件和去重记录在同一事务中写入。
 
 ## 发布与调用
 

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>微信对话授权 · WANDS Bridge</title>
+    <script type="importmap" nonce="__IMPORT_NONCE__">
+      {
+        "imports": {
+          "vue": "/api/bridge/mobile/sdk/vue.js",
+          "@wands/auth/ui": "/api/bridge/mobile/sdk/ui/index.js"
+        }
+      }
+    </script>
+    <script nonce="__IMPORT_NONCE__">
+      ;(() => {
+        const phone = location.hash.slice(1)
+        history.replaceState(null, '', location.pathname)
+        window.addEventListener('hashchange', () => location.reload())
+        window.addEventListener(
+          'DOMContentLoaded',
+          async () => {
+            try {
+              const page = await import('/api/bridge/mobile/app.js')
+              page.start(phone)
+            } catch {
+              document.getElementById('auth').textContent = '页面未能加载，请回微信重新打开原链接。'
+            }
+          },
+          { once: true },
+        )
+      })()
+    </script>
+    <link rel="icon" href="/api/bridge/mobile/sdk/ui/assets/wands-logo.png" />
+    <link rel="stylesheet" href="/api/bridge/mobile/sdk/ui/style.css" />
+    <link rel="stylesheet" href="/api/bridge/mobile/style.css" />
+  </head>
+  <body>
+    <main id="auth"><p role="status">正在核对授权请求…</p></main>
+  </body>
+</html>

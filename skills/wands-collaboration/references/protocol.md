@@ -9,6 +9,7 @@
 - `authorized` 表示已连接。已有自定义配置时，`custom` 以 `authorized` 字段判断是否可用，不能用网页登录替换。
 - `disconnected`、`expired`、`consent` 在首次检查时可发起授权，`connecting` 可通过登录工具等待连接恢复。若登录调用本身没有成功则停止。
 - `cancelled`、`changed`、`busy`、`offline`、`failed` 表示当前请求未能完成授权，不循环重试。
+- 普通聊天和微信配对不需要 WANDS。需要授权时，Bridge 向当前微信私聊发送 3 分钟有效的手机链接和核对码。授权页由 WANDS 托管。工具结果不包含链接、核对码或凭据。桌面端或手机入口不可用时沿用 Mac 浏览器。
 - 消息渠道不保存 WANDS 账号关联。工具授权仅在同一工作 Agent 对话内复用，重新配对、退出登录或重启后失效。桌面 Agent 使用本机登录状态。
 
 ## 本人通知

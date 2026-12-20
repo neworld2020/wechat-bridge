@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>微信收件箱 · WANDS Bridge</title>
+    <title>WANDS Bridge</title>
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
   </head>
-  <body>
+  <body class="setup">
     <header>
       <div class="wrap nav">
         <div class="brand">
@@ -17,7 +17,7 @@
         <div id="topStatus" role="status"><i class="dot"></i><span id="state">连接中</span></div>
       </div>
     </header>
-    <main class="wrap">
+    <main class="wrap" id="workspace" hidden>
       <section id="inbox">
         <div class="title">
           <h1>微信收件箱</h1>
@@ -124,20 +124,21 @@
         <div id="backupFeedback" role="status"></div>
         <div class="backupActions">
           <button id="disableBark" type="button" class="bare" hidden>关闭并移除密钥</button>
-          <button id="skipBark" type="button" hidden>跳过设置</button>
           <button id="saveBark" class="primary">保存并启用</button>
         </div>
       </form>
     </dialog>
-    <dialog id="pairing">
+    <dialog id="pairing" aria-labelledby="pairTitle" aria-describedby="pairText">
       <button class="close bare" id="close" aria-label="关闭"><i data-icon="close"></i></button>
       <div class="brand"><img src="/mark.svg" width="32" alt="" />WANDS Bridge</div>
       <h2 id="pairTitle">连接微信</h2>
-      <p id="pairText"></p>
+      <p id="pairText" role="status"></p>
+      <p id="pairError" role="alert" hidden></p>
       <img id="qr" alt="微信配对二维码" hidden />
       <form id="verify" hidden>
         <input
           id="pin"
+          aria-label="手机显示的配对码"
           type="password"
           maxlength="12"
           inputmode="numeric"
@@ -147,7 +148,13 @@
           required
         /><button class="primary">确认配对</button>
       </form>
-      <button id="refresh" class="primary">生成二维码</button>
+      <div class="pairActions">
+        <button id="refresh" class="primary">生成二维码</button>
+        <button id="cancelPair" class="bare" hidden>取消配对</button>
+      </div>
+      <p class="pairNote">
+        连接后，发给 ClawBot 的文字和语音转写会交给这台 Mac 上的 Codex 处理，回答会直接发回微信。
+      </p>
     </dialog>
   </body>
 </html>

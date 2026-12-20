@@ -137,15 +137,19 @@ export function wandsIdentities(options) {
     return reading
   }
 
+  async function directoryMember(user, fresh = false) {
+    await refresh(fresh)
+    const member = directory.get(user.id ?? user.member)
+    check(member && member.role === user.role, 'not_invited', 403)
+    return member
+  }
   async function authenticate(header, fresh = false) {
     const token = /^Bearer ([^\s,]+)$/i.exec(header ?? '')?.[1]
     check(token, 'unauthorized', 401)
     const user = await verify(token)
-    await refresh(fresh)
+    const member = await directoryMember(user, fresh)
     check(user.until === undefined || user.until > now(), 'unauthorized', 401)
-    const member = directory.get(user.id)
-    check(member && member.role === user.role, 'not_invited', 403)
     return member
   }
-  return { directory, authenticate }
+  return { directory, authenticate, directoryMember }
 }

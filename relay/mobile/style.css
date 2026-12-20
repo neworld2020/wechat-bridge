@@ -1,0 +1,88 @@
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+#auth:not([data-v-app]) {
+  text-align: center;
+  margin: 30vh 24px 0;
+}
+.wands-auth .wands-auth__panel {
+  padding-top: 60px;
+}
+.wands-auth .wands-auth__heading {
+  margin-bottom: 22px;
+  overflow-wrap: anywhere;
+}
+.wands-auth .wands-auth__heading h1 {
+  font-size: 26px;
+}
+.wands-auth .wands-auth__footer {
+  margin-top: 18px;
+}
+.wands-auth .cancel {
+  position: absolute;
+  right: 24px;
+  top: 10px;
+  min-height: 44px;
+  color: var(--wands-auth-muted);
+}
+.verify {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 16px;
+  border: 1px solid var(--wands-auth-border);
+  border-radius: 12px;
+  background: var(--wands-auth-input);
+  text-align: center;
+}
+.verify strong {
+  font-size: 32px;
+  color: var(--wands-auth-primary);
+  letter-spacing: 0.14em;
+  padding-left: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+.verify small,
+.scope {
+  color: var(--wands-auth-muted);
+  font-size: 14px;
+}
+.scope {
+  line-height: 1.65;
+}
+.scope p {
+  margin: 12px 0;
+}
+.scope b {
+  color: var(--wands-auth-text);
+}
+.receipt .wands-auth__panel {
+  padding-block: 36px;
+}
+.receipt .wands-auth__heading {
+  margin-bottom: 0;
+}
+@media (max-width: 640px) {
+  .wands-auth {
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .wands-auth .wands-auth__panel {
+    padding: 52px 20px 24px;
+  }
+  .wands-auth .wands-auth__logo {
+    margin-bottom: 12px;
+  }
+  .wands-auth .wands-auth__form {
+    gap: 14px;
+  }
+  .wands-auth .wands-auth__field input {
+    height: 48px;
+  }
+  .wands-auth .wands-auth__submit {
+    min-height: 50px;
+    padding: 12px;
+    font-size: 17px;
+  }
+}

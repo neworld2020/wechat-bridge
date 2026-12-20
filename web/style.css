@@ -801,3 +801,41 @@ form {
     display: none;
   }
 }
+
+/* Keep pairing in the page on first launch and in a dialog on re-pair. */
+.setup {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100svh;
+}
+.setup #pairing {
+  position: relative;
+  inset: auto;
+  margin: auto;
+  width: min(414px, 92%);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 48px #1738270a;
+}
+.setup #pairTitle {
+  margin-top: 0;
+  font-size: 26px;
+}
+.setup #pairing .brand,
+.setup #pairing .close {
+  display: none;
+}
+.pairActions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+}
+#pairError {
+  color: #a53b27;
+}
+.pairNote {
+  margin: 22px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  text-align: left;
+}

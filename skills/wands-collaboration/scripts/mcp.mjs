@@ -14,7 +14,7 @@ try {
 const login = {
   name: 'wands_login',
   description:
-    '本人 WANDS 协作授权。access 仅查询授权状态。需要授权时调用 login 一次，复用已有登录，必要时在 Mac 打开登录页或当前对话授权页，等待本人操作。绝不在聊天中索取或传递密码、验证码、令牌。只有 authorized=true 才接着处理原任务，其他结果告知原因，不要循环重试。授权不等于同意发布或提交新操作。',
+    '本人 WANDS 协作授权。access 仅查询授权状态。需要授权时调用 login 一次，复用已有授权。微信端由 Bridge 将一次性链接发到当前私聊，桌面端或手机授权不可用时在 Mac 打开授权页，等待本人操作。绝不在聊天中索取或传递密码、验证码、令牌。只有 authorized=true 才接着处理原任务，其他结果告知原因，不要循环重试。授权不等于同意发布或提交新操作。',
   inputSchema: {
     type: 'object',
     properties: { op: { type: 'string', enum: ['access', 'login'] } },
@@ -208,7 +208,7 @@ for await (const line of lines) {
         ? params.protocolVersion
         : versions[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'wands-bridge', version: '0.17.0' },
+      serverInfo: { name: 'wands-bridge', version: '0.18.0' },
     })
   } else if (method === 'ping') ok({})
   else if (!ready) fail(-32002, 'Not initialized')

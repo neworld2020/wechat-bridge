@@ -1,5 +1,6 @@
 import { createWandsAuthClient } from '@wands/auth'
 import { serveLocal } from './lib/agent-service.mjs'
+import { phoneLogin } from './lib/phone-login.mjs'
 import { agentLogin } from './lib/agent-login.mjs'
 import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
@@ -225,8 +226,29 @@ const login = new Login((a) => {
   state = {}
   start()
 }, changed)
+async function updateLogin(action, args, grant, device) {
+  await collaboration.update(
+    action,
+    args,
+    () => {
+      if (args.revision !== settingsRevision)
+        throw new ClientError('登录设置已变化，请重新打开窗口。')
+      if (grant) authorization.committing(grant)
+      fallback?.reset()
+      catchup?.clear()
+      channel?.forget()
+    },
+    device,
+  )
+  settingsRevision = randomBytes(12).toString('hex')
+  if (grant) authorization.committed(grant)
+  else authorization.check()
+}
 const authorization = agentLogin({
   origin,
+  mobile: phoneLogin,
+  acceptDevice: (grant, device) =>
+    updateLogin('login', { revision: grant.revision }, grant, device).finally(changed),
   collaboration,
   current: () => ({
     account,
@@ -239,7 +261,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.17.0',
+    release: '0.18.0',
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -394,16 +416,7 @@ async function route(req, res) {
     let grant
     try {
       if (Object.hasOwn(args, 'authorization')) grant = authorization.permit(wandsAction, args)
-      await collaboration.update(wandsAction, args, () => {
-        if (!ready()) throw new ClientError('登录设置已变化，请重新打开窗口。')
-        if (grant) authorization.committing(grant)
-        fallback?.reset()
-        catchup?.clear()
-        channel?.forget()
-      })
-      settingsRevision = randomBytes(12).toString('hex')
-      if (grant) authorization.committed(grant)
-      else authorization.check()
+      await updateLogin(wandsAction, args, grant)
       return json({ ok: true, revision: settingsRevision })
     } catch (e) {
       authorization.failed(grant)
@@ -501,7 +514,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.17.0', origin)
+  console.log('WANDS Bridge v0.18.0', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

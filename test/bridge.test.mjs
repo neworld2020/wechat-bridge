@@ -469,3 +469,17 @@ test('long Unicode answers are sent sequentially with distinct IDs', async () =>
   assert.equal(new Set(sent.map((m) => m.client_id)).size, 2)
   assert.deepEqual(receipts, ['1', '2'])
 })
+
+test('a fresh pairing never treats a timestamped backlog as new instructions', (t) => {
+  const db = local(t)
+  const now = 1770000000000
+  const paired = { ...account, pairedAt: now / 1000 - 978307200 }
+  const msgs = [
+    { ...row('old', text), create_time_ms: now - 1000 },
+    { ...row('new', text), create_time_ms: now + 1000 },
+  ]
+  assert.equal(db.commit({ msgs, get_updates_buf: 'live' }, paired), 1)
+  assert.equal(db.cursor(), 'live')
+  assert.equal(db.list().length, 1)
+  assert.equal(db.sql.prepare('SELECT msgid FROM messages').get().msgid, 'new')
+})

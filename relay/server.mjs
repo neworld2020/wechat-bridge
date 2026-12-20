@@ -2,6 +2,8 @@ import { createServer } from 'node:http'
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { resolve, dirname } from 'node:path'
+import { serveMobile } from './mobile-assets.mjs'
+import { deviceGrants } from './device.mjs'
 import { identities } from './auth.mjs'
 import { audience, check, Problem } from './flow.mjs'
 import { RelayStore } from './store.mjs'
@@ -84,13 +86,15 @@ function dispatch(store, member, method, url, key, body) {
 }
 
 export function createRelay(options) {
-  const { directory, authenticate } = identities(options)
+  const identity = identities(options)
+  const { directory, authenticate } = identity
   const store = new RelayStore(
     options.dbPath ?? ':memory:',
     directory,
     options.now ?? Date.now,
     options.retentionDays,
   )
+  const devices = identity.directoryMember && deviceGrants(store, identity)
   const server = createServer(
     { requestTimeout: 15000, headersTimeout: 10000 },
     async (req, res) => {
@@ -98,13 +102,34 @@ export function createRelay(options) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       try {
-        check(req.headers.authorization, 'unauthorized', 401)
         const url = new URL(req.url, 'http://localhost')
+        if (devices && serveMobile(req, res, url.pathname)) return
+        if (devices && req.method === 'POST' && url.pathname.startsWith('/v1/device/')) {
+          check(
+            !req.headers.origin || req.headers.origin === 'https://app.wands.hk',
+            'invalid_origin',
+            403,
+          )
+          check(
+            /^application\/json(?:;|$)/i.test(req.headers['content-type'] || ''),
+            'invalid_type',
+            415,
+          )
+          const body = await readBody(req)
+          const data = await devices.call(
+            url.pathname.slice('/v1/device/'.length),
+            body,
+            req.headers.authorization,
+          )
+          res.end(JSON.stringify(data))
+          return
+        }
+        check(req.headers.authorization, 'unauthorized', 401)
         const mutating = ['POST', 'PUT'].includes(req.method)
         const body = mutating ? await readBody(req) : undefined
         // Authorize after reading the body so a slow transfer cannot hold
         // an old membership snapshot across a revocation.
-        const member = await authenticate(req.headers.authorization, mutating)
+        const member = await (devices?.actor ?? authenticate)(req.headers.authorization, mutating)
         const data = dispatch(store, member, req.method, url, req.headers['idempotency-key'], body)
         res.statusCode =
           req.method === 'POST' && url.pathname.startsWith('/v1/inboxes/') ? 201 : 200

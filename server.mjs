@@ -1,4 +1,6 @@
 import { createWandsAuthClient } from '@wands/auth'
+import { serveLocal } from './lib/agent-service.mjs'
+import { agentLogin } from './lib/agent-login.mjs'
 import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
@@ -6,7 +8,7 @@ import { barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
 import { nativeApprovals } from './lib/approvals.mjs'
 import { managedChat } from './lib/sessions.mjs'
-import { dispatcher } from './lib/codex.mjs'
+import { chat, dispatcher } from './lib/codex.mjs'
 import http from 'node:http'
 import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
 import { join } from 'node:path'
@@ -53,7 +55,23 @@ function start() {
   const sig = controller.signal
   const download = worker(db, sig, changed)
   fallback = fallbackWorker(db, account, sig, changed)
-  const focus = createFocus(db, account, sig, collaboration.service?.forWeChat(account))
+  // The login tool can bind a new collaboration service within this same
+  // turn. Resolve the current focus lazily without interrupting any worker.
+  let previous, currentFocus
+  function activeFocus() {
+    if (sig.aborted) return
+    const bound = collaboration.service?.forWeChat(account)
+    if (previous !== bound) {
+      previous = bound
+      currentFocus = createFocus(db, account, sig, bound)
+    }
+    return currentFocus
+  }
+  const focus = {
+    route: (...args) => activeFocus()?.route(...args),
+    settle: (...args) => activeFocus()?.settle(...args),
+    afterAccepted: (...args) => activeFocus()?.afterAccepted(...args),
+  }
   const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
   catchup = catchupWorker(db, account, sig, changed, fallback.settled, undefined, focus)
   const dispatch = dispatcher(
@@ -61,7 +79,13 @@ function start() {
     account.userID,
     sig,
     changed,
-    catchup.wrap(managedChat(db, account.userID, { approvals, collaboration: Boolean(focus) })),
+    catchup.wrap(
+      managedChat(db, account.userID, {
+        approvals,
+        reply: (job, signal, started) =>
+          authorization.withTurn(job, signal, () => chat(job, signal, started)),
+      }),
+    ),
     deliveryWorker(db, account, sig, changed, undefined, catchup.settled, catchup.afterAccepted),
   )
   runner = () => {
@@ -114,10 +138,21 @@ const login = new Login((a) => {
   state = {}
   start()
 }, changed)
+const authorization = agentLogin({
+  origin,
+  collaboration,
+  current: () => ({
+    account,
+    db,
+    revision: settingsRevision,
+    pairing: login.view.phase !== 'idle',
+  }),
+})
+const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.15.1',
+    release: '0.16.0',
     wands: collaboration.view(),
     collaboration: collaboration.service
       ? collaboration.service.forWeChat(account)
@@ -254,6 +289,8 @@ async function route(req, res) {
     return res.writeHead(400).end()
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return res.writeHead(400).end()
+  if (path === '/api/wands/authorization')
+    return json(authorization.inspect(args.id, args.cancel === true))
   if (collaboration.busy) return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
   const wandsAction = /^\/api\/wands\/(login|bind|logout|forgot)$/.exec(path)?.[1]
   if (wandsAction) {
@@ -272,31 +309,38 @@ async function route(req, res) {
         return json({ ok: false, error: '暂时无法提交重置请求，请稍后再试。' })
       }
     }
-    let swapped = false,
+    let grant,
+      swapped = false,
       resume = false
     try {
+      if (Object.hasOwn(args, 'authorization')) grant = authorization.permit(wandsAction, args)
       await collaboration.update(wandsAction, args, () => {
         if (!ready()) throw new ClientError('配对或设置已变化，请重新打开窗口。')
-        // Rewire the focus router only between WeChat jobs. A running native
-        // approval or delivery must never be interrupted by a settings change.
+        // Only the requesting turn may authorize itself in place. Ordinary
+        // settings changes must never interrupt a different job or delivery.
         if (
           db?.sql
             .prepare(
               `SELECT 1 FROM codex_jobs LEFT JOIN replies USING(id)
-        WHERE status='running' OR delivery='sending' LIMIT 1`,
+        WHERE (status='running' AND id<>?) OR delivery='sending' LIMIT 1`,
             )
-            .get()
+            .get(grant?.turn?.job ?? -1)
         )
           throw new ClientError('微信任务正在处理中，请等当前回复完成后再连接。')
+        if (grant) authorization.committing(grant)
         swapped = true
+        if (grant?.turn) return
         resume = Boolean(
           account && controller && !controller.signal.aborted && state.phase !== 'expired',
         )
         if (resume) controller.abort()
       })
       settingsRevision = randomBytes(12).toString('hex')
+      if (grant) authorization.committed(grant)
+      else authorization.check()
       return json({ ok: true, revision: settingsRevision })
     } catch (e) {
+      authorization.failed(grant)
       return json({
         ok: false,
         error: e instanceof ClientError ? e.message : '无法更新 WANDS 登录。',
@@ -386,17 +430,18 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.15.1', origin)
+  console.log('WANDS Bridge v0.16.0', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')
 }, 20000).unref()
 for (const signal of ['SIGTERM', 'SIGINT'])
   process.once(signal, async () => {
+    authorization.close()
     controller?.abort()
     login.cancel()
     db?.sql.close()
     server.close()
-    await collaboration.close()
+    await Promise.all([closeLogin(), collaboration.close()])
     process.exit(0)
   })

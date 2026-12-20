@@ -14,6 +14,10 @@ body {
   font-size: 14px;
   color: var(--wands-auth-muted);
   text-decoration: none;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
 }
 .back:hover,
 .back:focus-visible {
@@ -32,6 +36,12 @@ body {
   height: 16px;
   margin: 0;
   accent-color: var(--wands-auth-primary);
+}
+.binding:has(input:disabled) {
+  cursor: default;
+}
+#authorizationResult .wands-auth__heading {
+  margin-bottom: 0;
 }
 .wands-auth__form .wands-auth__notice {
   order: 1;

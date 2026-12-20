@@ -2,6 +2,15 @@
 
 每个 JSON 对象是一条独立工具调用。授权范围与执行结果分别核验。不要把目录授权或收件回执解读为操作完成。示例姓名和编号均为虚构。文中的时间字段均用 Unix 毫秒。
 
+## 授权
+
+`wands_lookup` 的 `{"op":"access"}` 只检查当前通道，`wands_login` 的 `{"op":"login"}` 等待授权，无其他参数。桌面客户端也支持这两个操作。返回 `phase`、`authorized` 及可选的 `name`、`message`。
+
+- `authorized` 表示已连接。已有自定义配置时，`custom` 以 `authorized` 字段判断是否可用，不能用网页登录替换。
+- `disconnected`、`expired`、`unbound` 在首次检查时可发起授权，`connecting` 可通过登录工具等待连接恢复。若登录调用本身没有成功则停止。
+- `cancelled`、`changed`、`busy`、`offline`、`failed` 表示当前请求未能完成授权，不循环重试。
+- 微信工具由 Bridge 绑定当前任务，授权状态和提交共用该通道。桌面 Agent 只使用默认通道。
+
 ## 查询与发现
 
 | 调用 | 返回 |

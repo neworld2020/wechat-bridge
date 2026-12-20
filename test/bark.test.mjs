@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { Login, origin, deliveryWorker } from '../lib/weixin.mjs'
+import { Login, origin, deliveryWorker, validate } from '../lib/weixin.mjs'
 import { barkConfig, barkView, pushBark, fallbackWorker } from '../lib/bark.mjs'
 import { Inbox } from '../lib/store.mjs'
 import { dispatcher } from '../lib/codex.mjs'
@@ -15,7 +15,9 @@ function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'wands-bark-'))
   const db = new Inbox('test', root)
   const ctrl = new AbortController()
-  const account = { ...owner, bark: config }
+  const account = { ...owner }
+  const settings = { bark: config }
+  db.barkFor = () => settings.bark
   t.after(() => {
     ctrl.abort()
     db.sql.close()
@@ -38,7 +40,7 @@ function fixture(t) {
       account,
     )
   }
-  return { db, ctrl, account, add }
+  return { db, ctrl, account, settings, add }
 }
 
 test('Bark derives only HTTPS origin and key and never exposes it to the UI', () => {
@@ -95,51 +97,50 @@ test('Bark posts a bounded JSON request with no WeChat credentials and checks th
   )
 })
 
-test('pairing binds settings only on confirmation, with no accidental transfer to another account', async () => {
+test('WeChat credential validation drops legacy Bark settings without changing the input', () => {
+  const old = Object.freeze({ ...owner, bark: config })
+  assert.deepEqual(validate(old), owner)
+  assert.equal(old.bark, config)
+})
+
+test('pairing never inherits legacy Bark settings, even for the same WeChat account', async () => {
   const old = { ...owner, bark: config }
-  const fresh = { ...config, key: 'new_device' }
-  let saved,
-    userID = owner.userID,
-    botID = owner.botID
-  const login = new Login(
-    (a) => {
-      saved = a
-    },
-    empty,
-    async (_base, method, { params, payload }) => {
-      assert.doesNotMatch(JSON.stringify({ params, payload }), /new_device|device_key123/)
-      if (method === 'get_bot_qrcode') return { qrcode: 'dummy', qrcode_img_content: 'dummy' }
-      if (!params.verify_code) return { status: 'need_verifycode' }
-      return {
-        status: 'confirmed',
-        ilink_user_id: userID,
-        ilink_bot_id: botID,
-        bot_token: 'newtoken',
-      }
-    },
-  )
-  await login.start(old, fresh)
-  assert.equal(saved, undefined)
-  assert(!JSON.stringify(login.view).includes(fresh.key))
-  login.cancel()
-  assert.equal(login.pendingBark, null)
-  await login.start(old)
-  await login.submit('1')
-  assert.deepEqual(saved.bark, config)
-  userID = 'other'
-  await login.start(old)
-  await login.submit('1')
-  assert.equal(saved.bark, undefined)
-  userID = owner.userID
-  botID = 'different'
-  await login.start(old)
-  await login.submit('1')
-  assert.equal(saved.bark, undefined)
-  await login.start(null, fresh)
-  await login.start(null, login.pendingBark)
-  await login.submit('1')
-  assert.deepEqual(saved.bark, fresh)
-  assert.equal(login.pendingBark, null)
+  for (const [previous, userID, botID] of [
+    [null, owner.userID, owner.botID],
+    [old, owner.userID, owner.botID],
+    [old, 'other', owner.botID],
+    [old, owner.userID, 'different'],
+  ]) {
+    let saved
+    const login = new Login(
+      (a) => {
+        saved = a
+      },
+      empty,
+      async (_base, method, { params, payload }) => {
+        assert.doesNotMatch(JSON.stringify({ params, payload }), /device_key123/)
+        if (method === 'get_bot_qrcode') {
+          assert.deepEqual(payload.local_token_list, previous ? [previous.token] : [])
+          return { qrcode: 'dummy', qrcode_img_content: 'dummy' }
+        }
+        if (!params.verify_code) return { status: 'need_verifycode' }
+        return {
+          status: 'confirmed',
+          ilink_user_id: userID,
+          ilink_bot_id: botID,
+          bot_token: 'newtoken',
+        }
+      },
+    )
+    await login.start(previous)
+    assert.equal(saved, undefined)
+    assert.doesNotMatch(JSON.stringify(login.view), /device_key123/)
+    await login.submit('1')
+    assert.equal(saved.userID, userID)
+    assert.equal(saved.botID, botID)
+    assert.equal(saved.token, 'newtoken')
+    assert.equal(Object.hasOwn(saved, 'bark'), false)
+  }
 })
 
 test('only new failed replies trigger Bark, with separate outcomes for timeout, rejection and missing context', async (t) => {
@@ -195,15 +196,33 @@ test('only new failed replies trigger Bark, with separate outcomes for timeout, 
   assert.equal(notices.length, 3)
 })
 
-test('disabled, mismatched sessions, aborted sends and already finished messages do not backfill', async (t) => {
+test('fallback checks the job destination before sending an approval or a reply', async (t) => {
   const { db, account, ctrl, add } = fixture(t)
+  db.barkFor = (id) => (id === 2 ? config : undefined)
+  add(1)
+  add(2)
+  const sent = []
+  const worker = fallbackWorker(db, account, ctrl.signal, empty, async (_, title) => {
+    sent.push(title)
+    return 'accepted'
+  })
+  await worker.settled(1, 'rejected')
+  await worker.settled(1, 'missing', 'private reply')
+  await worker.settled(2, 'unknown')
+  assert.equal(sent.length, 1)
+  assert.match(sent[0], /审批/)
+  assert.equal(db.sql.prepare('SELECT id FROM bark_deliveries').get().id, 2)
+})
+
+test('disabled, mismatched sessions, aborted sends and already finished messages do not backfill', async (t) => {
+  const { db, account, ctrl, settings, add } = fixture(t)
   add(1)
   let calls = 0
   const push = async () => {
     calls++
     return 'accepted'
   }
-  account.bark = undefined
+  settings.bark = undefined
   const fallback = fallbackWorker(db, account, ctrl.signal, empty, push)
   const deliver = deliveryWorker(
     db,
@@ -215,7 +234,7 @@ test('disabled, mismatched sessions, aborted sends and already finished messages
   )
   await dispatcher(db, owner.userID, ctrl.signal, empty, async () => 'answer', deliver)()
   assert.equal(db.list()[0].codex.delivery, 'rejected')
-  account.bark = config
+  settings.bark = config
   await deliver()
   const alt = fallbackWorker(db, { ...account, token: 'other' }, ctrl.signal, empty, push)
   await alt.settled(1, 'rejected', 'private')
@@ -225,8 +244,8 @@ test('disabled, mismatched sessions, aborted sends and already finished messages
 })
 
 test('body opt-in caps UTF-8 and approval failure sends only a generic alert once per job', async (t) => {
-  const { db, account, ctrl, add } = fixture(t)
-  account.bark = { ...config, includeBody: true }
+  const { db, account, ctrl, settings, add } = fixture(t)
+  settings.bark = { ...config, includeBody: true }
   add(1)
   add(2)
   const bodies = []

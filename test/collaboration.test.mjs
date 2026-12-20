@@ -418,10 +418,17 @@ test('expiry and server redaction never trigger a local action or recreate expir
 test('Bark sends a count only, coalesced across retries and restart', async (t) => {
   const calls = []
   const { lin, song, open, advance } = await lab(t, {
-    notify: async (n) => {
-      calls.push(n)
-      return 'accepted'
+    channels: {
+      push: async (_, title, body) => {
+        calls.push(body)
+        return 'accepted'
+      },
     },
+  })
+  song.notifications.configure({
+    origin: 'https://fixture.invalid',
+    key: 'example',
+    includeBody: false,
   })
   await ask(lin, 'notice-01')
   await ask(lin, 'notice-02')
@@ -432,7 +439,9 @@ test('Bark sends a count only, coalesced across retries and restart', async (t) 
   await song.close()
   advance(60001)
   await sync(open('song'))
-  assert.deepEqual(calls, [2])
+  assert.equal(calls.length, 1)
+  assert.match(calls[0], /^有 2 项协作更新/)
+  assert.doesNotMatch(calls[0], /请回传测试文字/)
 })
 
 test('registration is explicit, reserves the message channel and rejects ambiguous handlers', () => {
@@ -474,4 +483,48 @@ test('old local plans are never passed to a newly registered adapter', async (t)
   assert.equal(result.local.state, 'stopped')
   assert.equal(result.status, 'completed')
   assert.deepEqual(local.applied, [])
+})
+
+test('collaboration updates use the owner route once and never acknowledge the actual request', async (t) => {
+  let hold = true
+  const sent = [],
+    pushes = []
+  const { lin, song, open, advance } = await lab(t, {
+    channels: {
+      defer: () => hold,
+      wechat: () => async (text) => {
+        sent.push(text)
+        throw Object.assign(Error(), { wx: -14 })
+      },
+      push: async (_, title, body) => {
+        pushes.push({ title, body })
+        return 'accepted'
+      },
+    },
+  })
+  song.notifications.configure({
+    origin: 'https://fixture.invalid',
+    key: 'example',
+    includeBody: true,
+  })
+  await ask(lin, 'notify-lab-1')
+  await ask(lin, 'notify-lab-2')
+  await sync(song)
+  advance(16000)
+  await sync(song)
+  assert.equal(sent.length, 0)
+  hold = false
+  await sync(song)
+  assert.equal(sent.length, 1)
+  assert.equal(pushes.length, 1)
+  assert.match(pushes[0].body, /2 项协作更新/)
+  assert.doesNotMatch(JSON.stringify([sent, pushes]), /请回传测试文字|notify-lab-1|private|hello/)
+  assert.deepEqual(
+    (await notices(song)).map((n) => n.state),
+    ['new', 'new'],
+  )
+  await song.close()
+  advance(70000)
+  await sync(open('song'))
+  assert.equal(sent.length, 1)
 })

@@ -466,13 +466,6 @@ function update() {
   $('sync').textContent = state.lastOK ? time(state.lastOK) : '—'
   $('bot').textContent = state.bot ? 'ClawBot · ' + state.bot : '尚未连接'
   $('pair').querySelector('span').textContent = state.bot ? '重新配对' : '连接微信'
-  $('backupSettings').hidden = !state.bot
-  $('backupStatus').textContent = state.bark?.enabled
-    ? state.bark.includeBody
-      ? '附正文'
-      : '仅提醒'
-    : '未启用'
-  $('backupStatus').classList.toggle('enabled', !!state.bark?.enabled)
   const pause = ['online', 'retry', 'connecting'].includes(p)
   $('toggle').replaceChildren(icon(pause ? 'pause' : 'play'), pause ? '暂停接收' : '恢复接收')
   $('toggle').hidden = !state.bot || p === 'expired'
@@ -480,6 +473,7 @@ function update() {
   showError(state.error)
   pairing(state.login)
   updateWands()
+  updateBackup()
 }
 async function sync() {
   const current = ++requestId
@@ -506,9 +500,13 @@ async function sync() {
     ) {
       history.replaceState(null, '', '/')
       openWands()
-    } else if (location.search === '?settings=bark' && s.login.phase === 'idle') {
+    } else if (
+      location.search === '?settings=bark' &&
+      s.login.phase === 'idle' &&
+      s.wands?.phase !== 'connecting'
+    ) {
       history.replaceState(null, '', '/')
-      openBackup(!s.bot)
+      openBackup(false)
     }
   } catch (e) {
     offline()
@@ -597,7 +595,30 @@ window.addEventListener('hashchange', sync)
 
 const backup = $('backup')
 let editing = null
+function needsLogin() {
+  return ['disconnected', 'expired'].includes(state.wands?.phase)
+}
+function backupLabel(bark) {
+  if (!bark?.configurable) return needsLogin() ? '需登录 WANDS' : '暂不可用'
+  if (!bark.enabled) return 'Bark 未启用'
+  return bark.includeBody ? 'Bark 附正文' : 'Bark 仅提醒'
+}
+function updateBackup() {
+  const bark = state.bark
+  $('backupSettings').hidden = !bark
+  $('backupStatus').textContent = backupLabel(bark)
+  $('backupStatus').classList.toggle('enabled', !!(bark?.configurable && bark.enabled))
+  if (
+    backup.open &&
+    !editing.submitting &&
+    (!bark?.configurable || editing.revision !== state.settingsRevision)
+  ) {
+    backup.close()
+    showError('账号或通知设置已变更，请重新打开本人通知。')
+  }
+}
 function updateButtons() {
+  if (!editing) return
   const filled = !!$('barkKey').value.trim()
   const pair = editing.pair
   $('skipBark').hidden = !pair || !filled
@@ -605,7 +626,7 @@ function updateButtons() {
   $('saveBark').disabled = !pair && !editing.saved && !filled
   $('saveBark').textContent = pair
     ? filled
-      ? '配对并启用通知'
+      ? '保存并生成二维码'
       : '跳过，生成二维码'
     : editing.saved
       ? '保存设置'
@@ -613,18 +634,22 @@ function updateButtons() {
   $('backupFeedback').textContent = ''
 }
 function openBackup(pair) {
-  const saved = !pair && state.bark?.enabled
+  if (backup.open || state.login?.phase !== 'idle') return
+  if (pair && (!state.bark?.configurable || state.bark.enabled))
+    return act('pair', { revision: state.settingsRevision })
+  if (needsLogin()) return location.assign('/wands/login?settings=bark')
+  if (!state.bark?.configurable) return openWands()
+  const saved = state.bark.enabled
   editing = { pair, saved, revision: state.settingsRevision }
   $('backupForm').reset()
-  $('backupIntro').textContent = pair
-    ? (state.bot ? '配对成功后将替换当前微信连接。' : '') +
-      '微信回复发送异常时，Bark 会提醒你。你也可以先跳过，配对后再设置。' +
-      (state.bark?.enabled ? '跳过时，只有原账号重新连接会保留已有设置。' : '')
-    : '只有微信回复发送失败或结果未知时，Bridge 才会通过 Bark 提醒你。'
+  const owner = state.wands?.name ? 'WANDS 账号「' + state.wands.name + '」' : '当前 WANDS 账号'
+  $('backupIntro').textContent =
+    `为${owner}设置本机通知。优先发送到已授权的微信对话，微信不可用或发送结果未知时改用 Bark。` +
+    (pair ? '可跳过此步。保存后即生效，取消微信配对也会保留。' : '')
   $('barkKey').placeholder = saved ? '留空沿用已保存的密钥' : 'https://api.day.app/你的密钥'
   $('keyHint').textContent = saved
     ? '当前服务为 ' + state.bark.host + '，密钥仅保存在本机。'
-    : '可粘贴 Bark 首页的示例链接。只填密钥时使用 api.day.app。'
+    : '仅在本机保存。可粘贴 Bark 示例链接，只填密钥时使用 api.day.app。'
   $('includeBody').checked = saved && state.bark.includeBody
   $('disableBark').hidden = !saved
   for (const field of $('backupForm').elements) field.disabled = false
@@ -633,25 +658,33 @@ function openBackup(pair) {
 }
 async function submitBackup(action) {
   const draft = editing
+  if (!draft || draft.submitting) return
   const { pair, revision } = draft
   const test = action === 'test'
   const skip = action === 'skip' || (pair && !test && !$('barkKey').value.trim())
-  const disable = action === 'disable'
+  if (skip) {
+    backup.close()
+    return act('pair', { revision })
+  }
   const args =
-    skip || disable
-      ? { revision, skip, disable }
+    action === 'disable'
+      ? { revision, disable: true }
       : { revision, address: $('barkKey').value, includeBody: $('includeBody').checked }
+  draft.submitting = true
   for (const field of $('backupForm').elements) field.disabled = true
   const feedback = $('backupFeedback')
   feedback.classList.remove('failed')
   feedback.textContent = test ? '正在发送测试通知…' : '正在提交…'
   try {
-    const result = await api(test ? 'bark/test' : pair ? 'pair' : 'bark', args)
-    if (editing !== draft) return
+    const result = await api(test ? 'bark/test' : 'bark', args)
+    if (editing !== draft || !backup.open) return
     if (!result.ok) throw Error(result.error)
     if (test) feedback.textContent = 'Bark 已接收测试通知，请在手机上查看。设置尚未更改。'
     else {
       backup.close()
+      // Only pair against the revision returned by this save, even if a
+      // different account has signed in while the request was pending.
+      if (pair) return act('pair', { revision: result.revision })
       await sync()
     }
   } catch (e) {
@@ -660,7 +693,9 @@ async function submitBackup(action) {
     feedback.textContent = e.message
   } finally {
     if (editing === draft) {
+      draft.submitting = false
       for (const field of $('backupForm').elements) field.disabled = false
+      updateBackup()
     }
   }
 }
@@ -669,6 +704,7 @@ $('backupSettings').onclick = () => openBackup(false)
 $('barkKey').oninput = updateButtons
 $('backupClose').onclick = () => backup.close()
 backup.onclose = () => {
+  if (backup.open) return
   editing = null
   $('backupForm').reset()
   $('backupFeedback').textContent = ''

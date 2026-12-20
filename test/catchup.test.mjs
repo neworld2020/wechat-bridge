@@ -13,7 +13,9 @@ const noop = () => {}
 function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'wands-wake-'))
   const db = new Inbox('bot', dir)
-  const account = { botID: 'bot', userID: 'me', token: 'session', bark: { includeBody: false } }
+  const account = { botID: 'bot', userID: 'me', token: 'session' }
+  const settings = { bark: { includeBody: false } }
+  db.barkFor = () => settings.bark
   const messages = [],
     calls = [],
     notices = [],
@@ -29,16 +31,25 @@ function fixture(t, options = {}) {
       notices.push({ title, body })
       return 'accepted'
     })
-    const wake = catchupWorker(db, account, sig, noop, backup.settled, async (_prompt, input) => {
-      if (input.answers) {
-        events.push('summary')
-        if (options.noAI) throw Error('timeout')
-        assert.doesNotMatch(JSON.stringify(input), /token|session/)
-        return { summaries: input.answers.map((_, i) => '概要' + (i + 1)) }
-      }
-      if (options.route) return options.route(input)
-      return { action: 'other', indices: [] }
-    })
+    const wake = catchupWorker(
+      db,
+      account,
+      sig,
+      noop,
+      backup.settled,
+      async (_prompt, input) => {
+        if (input.answers) {
+          events.push('summary')
+          if (options.noAI) throw Error('timeout')
+          assert.doesNotMatch(JSON.stringify(input), /token|session/)
+          return { summaries: input.answers.map((_, i) => '概要' + (i + 1)) }
+        }
+        if (options.route) return options.route(input)
+        return { action: 'other', indices: [] }
+      },
+      undefined,
+      options.ownerFor,
+    )
     const deliver = deliveryWorker(
       db,
       account,
@@ -94,6 +105,7 @@ function fixture(t, options = {}) {
   return {
     db,
     account,
+    settings,
     messages,
     calls,
     notices,
@@ -193,8 +205,8 @@ test('a failed offer leaves successful wake answer intact, failures on expansion
 test('body opt-in, disabled Bark and another pairing never expose old answers', async (t) => {
   for (const mode of ['body', 'off', 'pair']) {
     const h = fixture(t)
-    if (mode === 'body') h.account.bark.includeBody = true
-    if (mode === 'off') delete h.account.bark
+    if (mode === 'body') h.settings.bark.includeBody = true
+    if (mode === 'off') delete h.settings.bark
     await h.send('首条', 'bad')
     if (mode === 'pair') {
       h.account.token = 'another'
@@ -205,6 +217,23 @@ test('body opt-in, disabled Bark and another pairing never expose old answers', 
     if (mode === 'body') assert.match(h.notices[0].body, /首条/)
     if (mode === 'off') assert.equal(h.notices.length, 0)
   }
+})
+
+test('only failed jobs with a matching WANDS destination can alert or enter catch-up', async (t) => {
+  const h = fixture(t)
+  h.db.barkFor = (id) => (id === 1 ? undefined : h.settings.bark)
+  await h.send('未授权的任务', 'bad')
+  assert.deepEqual(h.states(), [])
+  assert.equal(h.notices.length, 0)
+  await h.send('已授权的任务', 'bad')
+  assert.deepEqual(h.states(), ['pending'])
+  assert.equal(h.notices.length, 1)
+  h.db.barkFor = (id) => (id === undefined ? h.settings.bark : undefined)
+  await h.send('回来')
+  assert.deepEqual(h.states(), ['offered'])
+  await h.send('好')
+  assert.match(h.messages.at(-1).text, /已授权的任务/)
+  assert.doesNotMatch(h.messages.at(-1).text, /未授权的任务/)
 })
 
 test('a photo or untranscribed voice wakes locally only when needed, with excerpt fallback', async (t) => {
@@ -275,4 +304,61 @@ test('an undeliverable decline does not generate a fresh prompt', async (t) => {
   assert.deepEqual(h.states(), ['dismissed'])
   assert.equal(h.notices.length, 1)
   assert.match(h.messages.at(-1).text, /新问题/)
+})
+
+test('personal notifications require a fresh authorized offer and are expanded only on request', async (t) => {
+  let granted = false,
+    pending = [{ key: 'one', answer: '单独的通知正文' }]
+  const source = {
+    pending: () => pending,
+    dismiss: (rows) => {
+      assert.equal(rows[0].key, 'one')
+      pending = []
+    },
+  }
+  const h = fixture(t, { ownerFor: () => (granted ? source : undefined) })
+  await h.send('未授权对话')
+  assert.equal(h.messages.length, 1)
+  granted = true
+  await h.send('你好')
+  assert.deepEqual(h.events.slice(-3, -1), ['wx:回答2 你好', 'summary'])
+  assert.match(h.messages.at(-1).text, /1 条通知.*概要1/s)
+  assert.doesNotMatch(h.messages.at(-1).text, /单独的通知正文/)
+  assert.equal(pending.length, 1)
+  await h.send('展开')
+  assert.match(h.messages.at(-1).text, /单独的通知正文/)
+  assert.equal(pending.length, 0)
+  assert.equal(h.calls.length, 2)
+  assert.deepEqual(h.states(), [])
+})
+
+test('an old offer cannot reveal a different WANDS account after logout', async (t) => {
+  let source = {
+    pending: () => [{ key: 'one', answer: '原账号内容' }],
+    dismiss: () => assert.fail(),
+  }
+  const h = fixture(t, { ownerFor: () => source })
+  await h.send('你好')
+  source = { pending: () => [], dismiss: () => assert.fail() }
+  await h.send('展开')
+  assert.doesNotMatch(JSON.stringify(h.messages), /原账号内容/)
+})
+
+test('a restart requires a newly authorized wake before a past answer can be shown', async (t) => {
+  let authorized = true
+  const source = { pending: () => [] }
+  const h = fixture(t, { ownerFor: () => (authorized ? source : undefined) })
+  await h.send('原问题', 'bad')
+  await h.send('唤醒')
+  assert.deepEqual(h.states(), ['offered'])
+  authorized = false
+  h.start()
+  await h.send('好')
+  assert.deepEqual(h.states(), ['pending'])
+  assert.doesNotMatch(h.messages.at(-1).text, /原问题/)
+  authorized = true
+  await h.send('已授权')
+  assert.deepEqual(h.states(), ['offered'])
+  await h.send('展开')
+  assert.match(h.messages.at(-1).text, /原问题/)
 })

@@ -5,6 +5,7 @@ import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
 import { barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
+import { wechatChannel } from './lib/notifications.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
 import { nativeApprovals } from './lib/approvals.mjs'
 import { managedChat } from './lib/sessions.mjs'
@@ -14,7 +15,7 @@ import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { load, save, Inbox, root } from './lib/store.mjs'
+import { load, save, Inbox, root, chatText } from './lib/store.mjs'
 import { Login, receive, deliveryWorker } from './lib/weixin.mjs'
 import { worker } from './lib/media.mjs'
 
@@ -31,6 +32,7 @@ let account,
   runner,
   fallback,
   catchup,
+  channel,
   settingsRevision = randomBytes(12).toString('hex'),
   state = { phase: 'unpaired' },
   version = 0
@@ -39,7 +41,20 @@ const changed = () => {
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
 // This listener continues to receive work even when WeChat is stopped.
-const collaboration = wandsSettings({ dir: root, changed })
+const collaboration = wandsSettings({
+  dir: root,
+  changed,
+  channels: {
+    wechat: (interactive) => (catchup?.awaiting() ? undefined : channel?.select(interactive)),
+    defer: () => channel?.busy(),
+  },
+})
+// Only a verified WANDS sign-in can manage a destination. The pairing flow
+// cannot write it or claim a destination from another account.
+function notifications() {
+  if (!collaboration.busy && collaboration.view().phase === 'online')
+    return collaboration.service?.notifications
+}
 await collaboration.initialize()
 function stop() {
   controller?.abort()
@@ -54,6 +69,31 @@ function start() {
   state = { phase: 'connecting', lastOK: state.lastOK || null }
   const sig = controller.signal
   const download = worker(db, sig, changed)
+  const inbox = db
+  let selection
+  function topicFor(id) {
+    if (!id || sig.aborted) return
+    if (selection?.id === id) return selection.topic
+    const saved = inbox.sql.prepare('SELECT topic FROM session_turns WHERE id=?').get(id)
+    if (saved) return saved.topic
+    // A local non-text wake-up has no Codex turn. It may only continue the
+    // last dialogue on this receiver, never a topic from a previous login.
+    if (selection && !chatText(inbox.parts(id))) return selection.topic
+  }
+  const authorized = (topic) => topic != null && authorization.allows(sig, topic)
+  inbox.barkFor = (id) => {
+    if (sig.aborted || (id != null && !authorized(topicFor(id)))) return
+    return notifications()?.bark
+  }
+  const wx = wechatChannel({
+    db,
+    account,
+    signal: sig,
+    authorized,
+    ready: () => !!notifications() && state.phase === 'online' && login.view.phase === 'idle',
+    active: () => ({ id: authorization.activeJob(), topic: authorization.activeTopic() }),
+  })
+  channel = wx
   fallback = fallbackWorker(db, account, sig, changed)
   // Resolve collaboration only after the session manager selects a topic.
   // A shared inbox must not grant the next unrelated conversation access.
@@ -66,7 +106,10 @@ function start() {
   }
   let replyFocus
   const focus = {
-    route: (...args) => forTopic(authorization.activeTopic())?.route(...args),
+    route: (job, options) => {
+      const topic = options?.historyJob ? topicFor(options.historyJob) : authorization.activeTopic()
+      return forTopic(topic)?.route(job, options)
+    },
     settle: (id, status) => {
       if (replyFocus?.id === id) {
         replyFocus.handler.settle(id, status)
@@ -75,21 +118,34 @@ function start() {
     },
     afterAccepted: (reply, request) => {
       if (sig.aborted) return
-      const row = db.sql.prepare('SELECT topic FROM session_turns WHERE id=?').get(reply.id)
-      return forTopic(row?.topic)?.afterAccepted(reply, request)
+      return forTopic(topicFor(reply.id))?.afterAccepted(reply, request)
     },
   }
   const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
-  catchup = catchupWorker(db, account, sig, changed, fallback.settled, undefined, focus)
+  const ownerFor = (id) => (!sig.aborted && authorized(topicFor(id)) ? notifications() : undefined)
+  inbox.hasNotification = () =>
+    !sig.aborted && authorized(selection?.topic) && !!notifications()?.pending().length
+  const recovery = catchupWorker(
+    db,
+    account,
+    sig,
+    changed,
+    fallback.settled,
+    undefined,
+    focus,
+    ownerFor,
+  )
+  catchup = recovery
   const dispatch = dispatcher(
     db,
     account.userID,
     sig,
     changed,
-    catchup.wrap(
+    recovery.wrap(
       managedChat(db, account.userID, {
         approvals,
         beforeReply: async (job, topic) => {
+          selection = { id: job.id, topic }
           const handler = forTopic(topic)
           const selected = await handler?.route(job)
           if (selected?.target === 'answer') {
@@ -101,7 +157,23 @@ function start() {
           authorization.withTurn(job, signal, () => chat(job, signal, started)),
       }),
     ),
-    deliveryWorker(db, account, sig, changed, undefined, catchup.settled, catchup.afterAccepted),
+    deliveryWorker(
+      db,
+      account,
+      sig,
+      changed,
+      undefined,
+      recovery.settled,
+      async (reply, request) => {
+        wx.presenting = true
+        try {
+          await recovery.afterAccepted(reply, request)
+          if (!sig.aborted) wx.remember(reply, topicFor(reply.id))
+        } finally {
+          wx.presenting = false
+        }
+      },
+    ),
   )
   runner = () => {
     approvals.poll()
@@ -167,7 +239,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.16.1',
+    release: '0.17.0',
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -175,7 +247,7 @@ function status() {
     lastOK: state.lastOK,
     bot: account ? account.botID.split('@')[0].slice(-4) : null,
     login: login.view,
-    bark: barkView(account?.bark),
+    bark: { ...barkView(notifications()?.bark), configurable: !!notifications() },
     settingsRevision,
   }
 }
@@ -325,6 +397,9 @@ async function route(req, res) {
       await collaboration.update(wandsAction, args, () => {
         if (!ready()) throw new ClientError('登录设置已变化，请重新打开窗口。')
         if (grant) authorization.committing(grant)
+        fallback?.reset()
+        catchup?.clear()
+        channel?.forget()
       })
       settingsRevision = randomBytes(12).toString('hex')
       if (grant) authorization.committed(grant)
@@ -346,38 +421,46 @@ async function route(req, res) {
     const testing = path === '/api/bark/test'
     if (args.revision !== settingsRevision)
       return json({ ok: false, error: '连接或设置已变更，请关闭窗口后重新打开。' })
-    if (pairing && args.refresh === true) {
-      if (!['qr', 'expired', 'error'].includes(login.view.phase)) return res.writeHead(409).end()
-      void login.start(account, login.pendingBark)
+    if (pairing) {
+      if (Object.keys(args).some((k) => !['revision', 'refresh'].includes(k)))
+        return json({ ok: false, error: '微信配对不接收通知设置。' })
+      if (args.refresh === true) {
+        if (!['qr', 'expired', 'error'].includes(login.view.phase)) return res.writeHead(409).end()
+      } else if (login.view.phase !== 'idle')
+        return json({ ok: false, error: '请先完成当前配对。' })
+      void login.start(account)
       return json({ ok: true })
     }
-    if (login.view.phase !== 'idle' || (!pairing && !testing && !account))
-      return json({ ok: false, error: '请先完成或取消当前配对。' })
+    const owner = notifications()
+    if (!owner) return json({ ok: false, error: '请先登录 WANDS 再配置本人通知。' })
     let config = null
-    if (!(pairing && args.skip === true) && !(!pairing && !testing && args.disable === true)) {
+    if (testing || args.disable !== true) {
       try {
-        config = barkConfig(args, pairing ? null : account?.bark)
+        config = barkConfig(args, owner.bark)
       } catch {
         return json({ ok: false, error: '请填写 Bark 设备密钥，或粘贴包含密钥的 HTTPS 推送地址。' })
       }
     }
     if (testing) {
       try {
-        const result = await pushBark(config, 'WANDS · 测试通知', 'Bark 备用通知已连接。')
+        const result = await pushBark(
+          config,
+          'WANDS · 测试通知',
+          'Bark 本人通知已连接。',
+          owner.signal,
+        )
         if (result !== 'accepted')
           return json({ ok: false, error: 'Bark 拒绝了测试通知，请核对设备密钥。' })
       } catch {
         return json({ ok: false, error: '没有收到 Bark 的有效回执，请检查地址和网络。' })
       }
-    } else if (pairing) {
-      void login.start(account, config)
     } else {
-      save({ ...account, bark: config || undefined })
-      account.bark = config || undefined
-      fallback.reset()
-      if (!config || config.includeBody) catchup.clear()
+      owner.configure(config)
+      fallback?.reset()
+      if (!config || config.includeBody) catchup?.clear()
       settingsRevision = randomBytes(12).toString('hex')
       changed()
+      return json({ ok: true, revision: settingsRevision })
     }
   } else if (path === '/api/pin') void login.submit(args.pin)
   else if (path === '/api/cancel') login.cancel()
@@ -418,7 +501,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.16.1', origin)
+  console.log('WANDS Bridge v0.17.0', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

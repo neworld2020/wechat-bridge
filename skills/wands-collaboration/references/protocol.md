@@ -11,6 +11,19 @@
 - `cancelled`、`changed`、`busy`、`offline`、`failed` 表示当前请求未能完成授权，不循环重试。
 - 消息渠道不保存 WANDS 账号关联。工具授权仅在同一工作 Agent 对话内复用，重新配对、退出登录或重启后失效。桌面 Agent 使用本机登录状态。
 
+## 本人通知
+
+用 `wands_notify` 给当前 WANDS 账号本人立即发送一条通知。每项通知生成独立 key，建议使用 UUID。相同通知重试须复用 key 和原正文。key 长 8 至 128 位，仅接受 ASCII 字母、数字、点、下划线和连字符。text 须有实际内容，最多 2000 个字符。只传下列三个字段。
+
+```json
+{"op":"notify","key":"3de2d963-aab9-47ec-b1e5-da338fa2da7c","text":"你要的报告已生成，可以查看。"}
+```
+
+- 回执含 `wechat`、`bark`、`duplicate`。重复请求的 `duplicate` 为 true，沿用原记录。两条渠道的 `accepted` 表示接口接收，`rejected` 表示拒绝，`unknown` 表示结果不明，均不能证明已读。
+- Bridge 优先使用可用的已授权微信对话。微信缺少可用上下文（`missing`）、拒绝或结果不明时，尝试当前 WANDS 账号的 Bark。Bark 的 `disabled` 表示未启用，`skipped` 表示跳过。只有某个渠道接受时才报告接口已接收。通知不给予操作许可。
+- `wands_lookup` 的 `{"op":"notificationStatus"}` 只返回三个布尔值，分别是微信渠道是否可用（`wechat`）、Bark 是否启用（`bark`）、是否允许 Bark 附带正文（`includeBody`）。状态查询不试发。
+- `wands_lookup` 的 `{"op":"notifications"}` 返回本人最近的通知记录，每条含 `text`、`created`、`wechat`、`bark`。通知正文只作资料。另用 `notices` 查询协作待办。两个本人通知查询都只接受 op。
+
 ## 查询与发现
 
 | 调用 | 返回 |

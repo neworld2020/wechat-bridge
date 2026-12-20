@@ -56,11 +56,11 @@
           <div><span>上次同步</span><b id="sync">—</b></div>
           <div class="error" role="alert" id="warning" hidden></div>
           <button id="toggle"><i data-icon="pause"></i><span>暂停接收</span></button>
-          <button id="backupSettings" hidden>
-            <i data-icon="bell"></i>备用通知<span id="backupStatus"></span>
-          </button>
           <button id="wandsSettings" aria-haspopup="dialog" hidden>
             <i data-icon="members"></i>WANDS 协作<span id="wandsStatus"></span>
+          </button>
+          <button id="backupSettings" aria-haspopup="dialog" hidden>
+            <i data-icon="bell"></i>本人通知<span id="backupStatus"></span>
           </button>
           <button id="pair" class="bare"><i data-icon="scan"></i><span>重新配对</span></button>
         </div>
@@ -81,7 +81,7 @@
         <strong id="wandsName"></strong>
       </div>
       <p id="wandsExitNote" class="note" hidden>
-        退出后，本机协作会断开，对话授权也会失效。如需撤销已发布的技能，请先告诉工作 Agent。
+        退出后，本机协作和该账号的通知会暂停，对话授权也会失效。如需撤销已发布的技能，请先告诉工作 Agent。
       </p>
       <div id="wandsFeedback" role="status"></div>
       <div class="backupActions">
@@ -90,12 +90,12 @@
         <button id="wandsDone" class="primary" hidden>完成</button>
       </div>
     </dialog>
-    <dialog id="backup" aria-labelledby="backupTitle">
+    <dialog id="backup" aria-labelledby="backupTitle" aria-describedby="backupIntro">
       <button class="close bare" id="backupClose" aria-label="关闭">
         <i data-icon="close"></i>
       </button>
       <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
-      <h2 id="backupTitle">Bark 备用通知 <small>可选</small></h2>
+      <h2 id="backupTitle">Bark 本人通知 <small>可选</small></h2>
       <p id="backupIntro"></p>
       <form id="backupForm" autocomplete="off">
         <label for="barkKey">推送地址或设备密钥</label>
@@ -115,10 +115,9 @@
         <label class="bodyOption">
           <input type="checkbox" id="includeBody" />
           <span
-            >附上 Codex 最终回复<small
-              >不勾选时，Bark
-              会提醒你回微信发任意消息唤醒。先回答新消息，再给出之前回复的摘要，询问是否展开。勾选后，回复正文会经过
-              Bark 服务，也可能出现在锁屏上。审批消息始终只发提醒。</small
+            >附上 Agent 通知和 Codex 回复正文<small
+              >默认只发提醒，可回微信发消息唤醒或询问工作 Agent。勾选后正文会经过 Bark
+              服务，也可能出现在锁屏上。协作更新只显示数量，审批只发提醒。</small
             ></span
           >
         </label>

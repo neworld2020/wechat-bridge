@@ -16,7 +16,8 @@ const next = () => new Promise((resolve) => setImmediate(resolve))
 function fixture(t, options = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'wands-focus-'))
   const db = new Inbox('bot', dir)
-  const account = { botID: 'bot', userID: 'owner', token: 'mock', bark: options.bark }
+  const account = { botID: 'bot', userID: 'owner', token: 'mock' }
+  db.barkFor = () => options.bark
   const messages = [],
     owners = [],
     actions = [],

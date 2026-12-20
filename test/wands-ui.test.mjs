@@ -5,11 +5,18 @@ import { once } from 'node:events'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 // Preload this fixture only in the child. Use an ephemeral listener but keep
 // the real Host and Origin checks. No credentials or external services needed.
 async function isolatedBridge() {
   const { Server } = await import('node:http')
+  // Neither a rejected pairing nor a rejected Bark test may reach a real device.
+  const { default: https } = await import('node:https')
+  https.request = () => {
+    console.error('Unexpected HTTPS request')
+    throw Error('Unexpected HTTPS request')
+  }
   const listen = Server.prototype.listen
   Server.prototype.listen = function (port, ...args) {
     if (typeof port !== 'number') return listen.call(this, port, ...args)
@@ -19,6 +26,7 @@ async function isolatedBridge() {
     return listen.call(this, 0, ...args)
   }
   const user = { id: '8f282c99-f835-4235-843b-9ea5ecfe455c', name: 'Test', groups: ['wands'] }
+  const other = { ...user, id: '89544ebc-4ed8-430e-ab3d-36d00abb98d1', name: 'Other' }
   globalThis.fetch = async (url, options) => {
     const { origin, pathname } = new URL(url)
     if (origin !== 'https://app.wands.hk') throw Error('Unexpected destination')
@@ -31,14 +39,21 @@ async function isolatedBridge() {
       const status = body.email.startsWith('unavailable@') ? 503 : 202
       return Response.json({ detail: 'private-provider-detail' }, { status })
     }
-    if (
-      pathname === '/api/auth/login' &&
-      JSON.parse(options.body).password === 'private-test-input'
-    )
-      return Response.json({ access_token: 'private-access', refresh_token: 'private-refresh' })
-    if (headers.get('authorization') === 'Bearer private-access') {
-      if (pathname === '/api/bridge/v1/me') return Response.json(user)
-      if (pathname === '/api/bridge/v1/members') return Response.json({ members: [user] })
+    if (pathname === '/api/auth/login') {
+      const { email, password } = JSON.parse(options.body)
+      if (password === 'private-test-input') {
+        const suffix = email === 'other@fixture.invalid' ? '-other' : ''
+        return Response.json({
+          access_token: 'private-access' + suffix,
+          refresh_token: 'private-refresh' + suffix,
+        })
+      }
+    }
+    const bearer = headers.get('authorization')
+    if (bearer === 'Bearer private-access' || bearer === 'Bearer private-access-other') {
+      if (pathname === '/api/bridge/v1/me')
+        return Response.json(bearer.endsWith('-other') ? other : user)
+      if (pathname === '/api/bridge/v1/members') return Response.json({ members: [user, other] })
       if (pathname === '/api/bridge/v1/capabilities') return Response.json({ skills: [] })
       if (pathname === '/api/bridge/v1/device/events') return Response.json({ events: [] })
     }
@@ -63,7 +78,7 @@ async function fixture(t) {
     child.kill()
     await ended
     rmSync(home, { recursive: true, force: true })
-    assert.doesNotMatch(logs, /private-|@fixture\.invalid/)
+    assert.doesNotMatch(logs, /private-|@fixture\.invalid|Unexpected HTTPS request/)
   })
   const [{ port, host }] = await Promise.race([
     once(child, 'message'),
@@ -222,4 +237,80 @@ test('recovery and login require the local session, keep a fixed callback and ne
     JSON.stringify(current),
   ])
     assert.doesNotMatch(body.toString(), /private-|@fixture\.invalid/)
+})
+
+test('Bark settings follow the signed-in WANDS member without a WeChat pairing', async (t) => {
+  const { call, headers } = await fixture(t)
+  const api = async (path, body) => {
+    const res = await call('/api/' + path, headers, body)
+    assert.doesNotMatch(res.body.toString(), /private-|@fixture\.invalid/)
+    assert.equal(res.status, 200)
+    return JSON.parse(res.body)
+  }
+  const state = async () => {
+    const s = await api('state')
+    assert.equal(s.phase, 'unpaired')
+    assert.equal(s.login.phase, 'idle')
+    return s
+  }
+  async function login(name) {
+    const result = await api('wands/login', {
+      revision: (await state()).settingsRevision,
+      email: name + '@fixture.invalid',
+      password: 'private-test-input',
+    })
+    assert.equal(result.ok, true)
+    for (let i = 0; i < 100; i++) {
+      const s = await state()
+      if (s.wands.phase === 'online') return s
+      await delay(20)
+    }
+    assert.fail('WANDS did not come online')
+  }
+  async function logout() {
+    const result = await api('wands/logout', { revision: (await state()).settingsRevision })
+    assert.equal(result.ok, true)
+    assert.deepEqual((await state()).bark, { configurable: false, enabled: false })
+  }
+
+  const initial = await state()
+  assert.deepEqual(initial.bark, { configurable: false, enabled: false })
+  const address = 'https://bark.fixture.invalid/private-device-key'
+  const settings = { address, includeBody: true }
+  for (const path of ['bark', 'bark/test']) {
+    const denied = await api(path, { revision: initial.settingsRevision, ...settings })
+    assert.equal(denied.ok, false)
+  }
+
+  const alice = await login('alice')
+  const empty = { configurable: true, enabled: false }
+  assert.deepEqual(alice.bark, empty)
+  const revision = alice.settingsRevision
+  const saved = await api('bark', { revision, ...settings })
+  assert.equal(saved.ok, true)
+  assert.notEqual(saved.revision, revision)
+  const configured = await state()
+  assert.equal(configured.settingsRevision, saved.revision)
+  assert.deepEqual(configured.bark, {
+    configurable: true,
+    enabled: true,
+    host: 'bark.fixture.invalid',
+    includeBody: true,
+  })
+  assert.equal((await api('bark', { revision, disable: true })).ok, false)
+  assert.equal((await api('pair', { revision: saved.revision, ...settings })).ok, false)
+  assert.deepEqual((await state()).bark, configured.bark)
+
+  await logout()
+  const other = await login('other')
+  assert.deepEqual(other.bark, empty)
+  assert.equal((await api('bark', { revision: saved.revision, ...settings })).ok, false)
+  assert.deepEqual((await state()).bark, empty)
+  await logout()
+  const resumed = await login('alice')
+  assert.deepEqual(resumed.bark, configured.bark)
+  assert.equal((await api('bark', { revision: resumed.settingsRevision, disable: true })).ok, true)
+  assert.deepEqual((await state()).bark, empty)
+  await logout()
+  assert.deepEqual((await login('alice')).bark, empty)
 })

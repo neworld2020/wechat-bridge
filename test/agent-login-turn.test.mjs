@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -43,8 +44,14 @@ async function isolate() {
       let data
       if (url.pathname === '/ilink/bot/getupdates') data = { msgs: incoming.splice(0) }
       else if (url.pathname === '/ilink/bot/sendmessage') {
-        process.send({ sent: JSON.parse(body).msg })
-        data = {}
+        const { msg } = JSON.parse(body)
+        process.send({ sent: msg })
+        data = msg.item_list[0].text_item.text === '模拟微信拒绝' ? { errcode: -14 } : {}
+      } else if (url.hostname === 'fixture.invalid' && url.pathname === '/push') {
+        const { body: text, device_key } = JSON.parse(body)
+        if (device_key !== 'private-bark') throw Error('wrong target')
+        process.send({ bark: text })
+        data = { code: 200 }
       } else throw Error('Unexpected WeChat call')
       callback(
         Object.assign(Readable.from([Buffer.from(JSON.stringify(data))]), { statusCode: 200 }),
@@ -126,7 +133,19 @@ async function codex() {
       assert.ok((await rpc('tools/list')).tools.some((t) => t.name === 'wands_login'))
       assert.equal((await read('access')).authorized, false)
       assert.equal((await call('members')).isError, true)
+      const notify = () =>
+        rpc('tools/call', {
+          name: 'wands_notify',
+          arguments: { op: 'notify', key: 'current-turn', text: '正在查询' },
+        })
+      assert.equal((await notify()).isError, true)
       assert.equal((await read('login')).authorized, true)
+      assert.deepEqual(await read('notificationStatus'), {
+        wechat: true,
+        bark: false,
+        includeBody: false,
+      })
+      assert.equal(JSON.parse((await notify()).content[0].text).wechat, 'accepted')
       assert.equal((await read('access')).authorized, true)
       const [member] = await read('members')
       send({
@@ -157,6 +176,7 @@ test('one agent conversation signs in and reads members without persisting any c
       botID: 'demo1234',
       userID: 'owner',
       token: 'private-wx',
+      bark: { origin: 'https://legacy.invalid', key: 'private-legacy', includeBody: true },
       baseURL: 'https://fixture.weixin.qq.com',
     }),
   )
@@ -174,13 +194,15 @@ test('one agent conversation signs in and reads members without persisting any c
   let logs = '',
     port,
     starts = 0
-  const sent = [],
+  const pushes = [],
+    sent = [],
     opened = []
   child.on('message', (m) => {
     if (m.started) starts++
     if (m.port) port = m.port
     if (m.opened) opened.push(m.opened)
     if (m.sent) sent.push(m.sent)
+    if (m.bark) pushes.push(m.bark)
   })
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (s) => (logs += s))
   t.after(async () => {
@@ -253,6 +275,51 @@ test('one agent conversation signs in and reads members without persisting any c
   assert.equal(opened.length, 1)
   assert.match(sent[0].item_list[0].text_item.text, /WANDS/)
   assert.equal((await login()).ok, false)
-  assert.deepEqual(sent.map((m) => m.item_list[0].text_item.text).slice(1), ['成员 Lin'])
+  assert.deepEqual(sent.map((m) => m.item_list[0].text_item.text).slice(1), [
+    '正在查询',
+    '成员 Lin',
+  ])
+  assert.equal(after.bark.enabled, false)
+  const saved = await call('/api/bark', {
+    revision: after.settingsRevision,
+    address: 'https://fixture.invalid/private-bark',
+    includeBody: false,
+  })
+  assert.equal(saved.ok, true)
+  const notify = (key, text) => invoke({ op: 'notify', key, text }, dir)
+  assert.deepEqual(await notify('desktop-wx', '任务完成'), {
+    wechat: 'accepted',
+    bark: 'skipped',
+    duplicate: false,
+  })
+  assert.deepEqual(pushes, [])
+  assert.deepEqual(await notify('desktop-fail', '模拟微信拒绝'), {
+    wechat: 'rejected',
+    bark: 'accepted',
+    duplicate: false,
+  })
+  assert.deepEqual(await notify('desktop-fail', '模拟微信拒绝'), {
+    wechat: 'rejected',
+    bark: 'accepted',
+    duplicate: true,
+  })
+  await wait(() => pushes.length)
+  assert.equal(pushes.length, 1)
+  assert.match(pushes[0], /唤醒/)
+  assert.doesNotMatch(pushes[0], /模拟微信拒绝/)
+  assert.equal(sent.filter((m) => m.item_list[0].text_item.text === '模拟微信拒绝').length, 1)
+  assert.equal((await invoke({ op: 'notifications' }, dir))[0].text, '模拟微信拒绝')
+  assert.equal((await call('/api/pause', {})).ok, true)
+  assert.equal(
+    (await call('/api/bark', { revision: saved.revision, address: '', includeBody: true })).ok,
+    true,
+  )
+  assert.deepEqual(await notify('desktop-pause', '已完成'), {
+    wechat: 'missing',
+    bark: 'accepted',
+    duplicate: false,
+  })
+  await wait(() => pushes.length === 2)
+  assert.equal(pushes.at(-1), '已完成')
   assert.ok(sent.every((m) => m.to_user_id === 'owner' && m.context_token === 'fixture-context'))
 })

@@ -24,10 +24,54 @@ export function invoke(command, dir = root) {
   return call(command, dir)
 }
 
+// The desktop client and the MCP adapter share the same owner-only schema.
+export const notificationKey = /^[A-Za-z0-9._-]{8,128}$/
+export function validNotificationArgs(command) {
+  if (command.op === 'notifications' || command.op === 'notificationStatus')
+    return Object.keys(command).length === 1
+  if (command.op !== 'notify') return true
+  return (
+    Object.keys(command).length === 3 &&
+    typeof command.key === 'string' &&
+    notificationKey.test(command.key) &&
+    typeof command.text === 'string' &&
+    command.text.trim().length > 0 &&
+    command.text.length <= 2000
+  )
+}
+
+// Keep routing state, device keys and addresses out of the tool response.
+function publicResult(op, result) {
+  const delivery = ({ wechat, bark }) => {
+    if (
+      !['accepted', 'rejected', 'unknown', 'missing'].includes(wechat) ||
+      !['accepted', 'rejected', 'unknown', 'disabled', 'skipped'].includes(bark)
+    )
+      throw Error()
+    return { wechat, bark }
+  }
+  if (op === 'notify') {
+    if (typeof result.duplicate !== 'boolean') throw Error()
+    return { ...delivery(result), duplicate: result.duplicate }
+  }
+  if (op === 'notifications')
+    return result.map(({ text, created, wechat, bark }) => {
+      if (typeof text !== 'string' || !Number.isSafeInteger(created)) throw Error()
+      return { text, created, ...delivery({ wechat, bark }) }
+    })
+  if (op === 'notificationStatus') {
+    const { wechat, bark, includeBody } = result
+    if (![wechat, bark, includeBody].every((value) => typeof value === 'boolean')) throw Error()
+    return { wechat, bark, includeBody }
+  }
+  return result
+}
+
 function call(command, dir, turn) {
   return new Promise((resolve, reject) => {
     const access = command?.op === 'access' || command?.op === 'login'
     if (access && Object.keys(command).length !== 1) throw Error('登录工具只接受 op。')
+    if (command && !validNotificationArgs(command)) throw Error('本人通知参数无效。')
     const gateway = access || Boolean(turn)
     const req = request(
       {
@@ -50,7 +94,7 @@ function call(command, dir, turn) {
           try {
             const body = JSON.parse(Buffer.concat(data).toString('utf8'))
             if (res.statusCode !== 200) return reject(Error(body.error))
-            if (!access) return resolve(body.result)
+            if (!access) return resolve(publicResult(command?.op, body.result))
             // Only forward public authorization state, never the session.
             const { phase, authorized, name, message } = body.result
             if (typeof phase !== 'string' || typeof authorized !== 'boolean') throw Error()
@@ -72,7 +116,9 @@ function call(command, dir, turn) {
         : '本机尚未接通 WANDS 协作服务，请确认登录和启动状态。'
       const unknown = access
         ? '未收到 WANDS 授权结果，请检查当前登录状态。'
-        : '未收到本机回执，请先核对委托，勿重复提交。'
+        : command?.op === 'notify'
+          ? '未收到通知回执，请先查看最近通知，勿换键重发。'
+          : '未收到本机回执，请先核对操作结果，勿重复提交。'
       reject(Error(['ENOENT', 'ECONNREFUSED'].includes(e.code) ? unavailable : unknown))
     })
     req.end(JSON.stringify(command))

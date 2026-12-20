@@ -22,6 +22,20 @@ const login = {
     additionalProperties: false,
   },
 }
+const queries = [
+  'access',
+  'installed',
+  'status',
+  'members',
+  'discover',
+  'inspect',
+  'list',
+  'notices',
+  'notifications',
+  'notificationStatus',
+  'skills',
+  'preview',
+]
 const verbs = [
   'status',
   'sync',
@@ -47,7 +61,12 @@ const tool = {
   inputSchema: {
     type: 'object',
     properties: {
-      op: { type: 'string', enum: verbs },
+      // In WeChat a query must not request approval for a write-capable tool.
+      // Existing desktop clients can still use the legacy query operations.
+      op: {
+        type: 'string',
+        enum: process.argv[2] === '--wechat' ? verbs.filter((op) => !queries.includes(op)) : verbs,
+      },
       query: str('搜索关键词'),
       owner: str('共享者 ID'),
       peer: str('参与者 ID'),
@@ -119,20 +138,6 @@ const notify = {
     openWorldHint: true,
   },
 }
-const queries = [
-  'access',
-  'installed',
-  'status',
-  'members',
-  'discover',
-  'inspect',
-  'list',
-  'notices',
-  'notifications',
-  'notificationStatus',
-  'skills',
-  'preview',
-]
 const lookup = {
   name: 'wands_lookup',
   description:
@@ -208,7 +213,7 @@ for await (const line of lines) {
         ? params.protocolVersion
         : versions[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'wands-bridge', version: '0.18.0' },
+      serverInfo: { name: 'wands-bridge', version: '0.18.1' },
     })
   } else if (method === 'ping') ok({})
   else if (!ready) fail(-32002, 'Not initialized')

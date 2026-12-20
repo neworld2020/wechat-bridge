@@ -1,4 +1,4 @@
-# WANDS-Bridge-Codex 0.18.0
+# WANDS-Bridge-Codex 0.18.1
 
 微信 ClawBot → 本机 Web 收件箱 → Codex → 原微信私聊。只将已配对用户新收到的私聊文字和微信提供的语音转写交给 Codex。最终文字回答会自动发回同一用户，也显示在收件箱和 Codex 中。没有命令解析或独立语音识别。斜杠开头的文字也按普通文字处理。
 
@@ -80,7 +80,7 @@ npm test
 
 微信主会话由 Bridge 按次加载本仓库的 [MCP 适配器](skills/wands-collaboration/scripts/mcp.mjs)，不修改全局 Codex 设置。路由、摘要和审批判断使用的临时会话不会通过 Bridge 加载它。桌面 Agent 若能访问本机套接字，可以直接用技能附带的客户端。只读沙箱可能阻止脚本连接套接字，需要在该工作端接入 stdio MCP。启动程序使用本机 Node.js 绝对路径，唯一参数填已安装的 `wands-collaboration/scripts/mcp.mjs` 绝对路径。密钥留在 Bridge，不写入 MCP 配置。
 
-- `wands_login` 可以检查和发起授权，只接收操作名。来自消息渠道的工具请求会逐次核实当前任务和对话授权。桌面端使用 MCP 时建议将 `tool_timeout_sec` 设为 215，给浏览器登录留足时间。独立运行 `npm run worker` 时仍按原有配置连接，只在运行完整 Bridge 时提供浏览器授权。
+- `wands_login` 可以检查和发起授权，只接收操作名。微信会话只给这个工具设置 `approval_mode="approve"`，省去打开授权页前的二次询问。仍须本人在授权页确认。查询自己已发布的技能走 `wands_lookup` 的 `skills`，通知和修改类工具保留原有审批。来自消息渠道的工具请求会逐次核实当前任务和对话授权。桌面端使用 MCP 时建议将 `tool_timeout_sec` 设为 215，给浏览器登录留足时间。独立运行 `npm run worker` 时仍按原有配置连接，只在运行完整 Bridge 时提供浏览器授权。
 - `wands_lookup` 只提供身份、成员、目录、委托、共享范围和预览等查询。可用 `notificationStatus` 查本人渠道，用 `notifications` 查最近 20 条 Agent 通知及回执。
 - `wands_notify` 给当前 WANDS 账号本人发送即时通知。例如「任务做完后通知我」，工作 Agent 在完成时调用一次。工具只接收通知编号和正文，不能指定收件人或推送地址。普通对话直接回复，协作待办由 Bridge 自动提醒。
 - `wands_collaboration` 可提交和跟进委托、同步、管理已接入技能的共享范围，也能停止待执行的本地后续动作。Codex 自行决定是否发起原生权限申请。接到申请时，Bridge 会尽可能展示目标、参数及是否允许联系本人。发起人可能需要确认对外提交。已授权技能在接收端直接处理，普通留言由收件人决定是否答复。没有交互式审批通道的客户端可能无法完成需确认的请求。

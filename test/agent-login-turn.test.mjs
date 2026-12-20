@@ -110,6 +110,11 @@ async function codex() {
     if (method !== 'turn/start') continue
     assert.equal(params.input[0].text, '查一下 WANDS 成员')
     const config = process.argv.find((arg) => arg.startsWith('mcp_servers.wands_bridge='))
+    // The real app-server checks this *before* dispatching the MCP call.
+    // A generic prompt here would hide the only actual consent UI.
+    assert.match(config, /,tools=\{wands_login=\{approval_mode="approve"\}\}\}$/)
+    assert.doesNotMatch(config, /default_tools_approval_mode/)
+    assert.equal(config.match(/approval_mode/g).length, 1)
     const args = JSON.parse(config.match(/args=(\[.*?\])/)[1])
     assert.equal(args[1], '--wechat')
     assert.match(args[2], /^[a-f0-9-]{36}$/)

@@ -261,7 +261,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.18.0',
+    release: '0.18.1',
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -514,7 +514,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.18.0', origin)
+  console.log('WANDS Bridge v0.18.1', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

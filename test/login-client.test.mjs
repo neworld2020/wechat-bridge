@@ -163,3 +163,27 @@ test('invalid launcher arguments or a missing login socket cannot fall back to d
   const [desktop] = await mcp(query)
   assert.equal(read(desktop), 1)
 })
+
+test('WeChat only offers one path to each read and keeps writes out of the login tool', async (t) => {
+  const { listen, mcp } = fixture(t)
+  const seen = []
+  await listen('login.sock', (cmd) => {
+    seen.push(cmd.op)
+    return { skills: [] }
+  })
+  const [list, skills, duplicate, write] = await mcp(
+    rpc(1, 'tools/list') +
+      call(2, 'wands_lookup', { op: 'skills' }) +
+      call(3, 'wands_collaboration', { op: 'skills' }) +
+      call(4, 'wands_login', { op: 'publish' }),
+    ['--wechat', randomUUID()],
+  )
+  const ops = (name) => list.result.tools.find((t) => t.name === name).inputSchema.properties.op.enum
+  assert.deepEqual(ops('wands_login'), ['access', 'login'])
+  assert.deepEqual(ops('wands_collaboration'), ['sync', 'seen', 'publish', 'request', 'respond', 'stop'])
+  assert.ok(ops('wands_lookup').includes('skills'))
+  assert.deepEqual(read(skills), { skills: [] })
+  assert.equal(duplicate.error.code, -32602)
+  assert.equal(write.error.code, -32602)
+  assert.deepEqual(seen, ['skills'])
+})

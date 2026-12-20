@@ -16,7 +16,7 @@ import { existsSync, readFileSync, statSync, createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { load, save, Inbox, root, chatText } from './lib/store.mjs'
+import { load, save, Inbox, root } from './lib/store.mjs'
 import { Login, receive, deliveryWorker } from './lib/weixin.mjs'
 import { worker } from './lib/media.mjs'
 
@@ -72,42 +72,36 @@ function start() {
   const sig = controller.signal
   const download = worker(db, sig, changed)
   const inbox = db
-  let selection
-  function topicFor(id) {
-    if (!id || sig.aborted) return
-    if (selection?.id === id) return selection.topic
-    const saved = inbox.sql.prepare('SELECT topic FROM session_turns WHERE id=?').get(id)
-    if (saved) return saved.topic
-    // A local non-text wake-up has no Codex turn. It may only continue the
-    // last dialogue on this receiver, never a topic from a previous login.
-    if (selection && !chatText(inbox.parts(id))) return selection.topic
-  }
-  const authorized = (topic) => topic != null && authorization.allows(sig, topic)
+  const receiving = () => !sig.aborted && login.view.phase === 'idle'
+  const ownerNotifications = () => (receiving() ? notifications() : undefined)
   inbox.barkFor = () => (sig.aborted ? undefined : bark.current)
   const wx = wechatChannel({
     db,
     account,
     signal: sig,
-    authorized,
-    ready: () => !!notifications() && state.phase === 'online' && login.view.phase === 'idle',
-    active: () => ({ id: authorization.activeJob(), topic: authorization.activeTopic() }),
+    ready: () => !!ownerNotifications() && state.phase === 'online',
+    active: () => authorization.activeJob(),
   })
   channel = wx
   fallback = fallbackWorker(db, account, sig, changed)
-  // Resolve collaboration only after the session manager selects a topic.
-  // A shared inbox must not grant the next unrelated conversation access.
+  // Resolve the signed-in service once per routing decision, before session
+  // selection. A reply must not be routed a second time after choosing a topic.
   const focuses = new WeakMap()
-  function forTopic(topic) {
-    if (!authorization.allows(sig, topic) || collaboration.view().phase === 'expired') return
+  function currentFocus() {
+    if (!receiving() || collaboration.busy) return
     const service = collaboration.service
-    if (!focuses.has(service)) focuses.set(service, createFocus(db, account, sig, service.chat))
+    if (!service || !['online', 'custom'].includes(collaboration.view().phase)) return
+    if (!focuses.has(service)) focuses.set(service, createFocus(inbox, account, sig, service.chat))
     return focuses.get(service)
   }
   let replyFocus
   const focus = {
-    route: (job, options) => {
-      const topic = options?.historyJob ? topicFor(options.historyJob) : authorization.activeTopic()
-      return forTopic(topic)?.route(job, options)
+    route: async (job, options) => {
+      const handler = currentFocus()
+      if (!handler) return
+      const selected = await handler.route(job, options)
+      if (!options?.approval && selected?.target === 'answer') replyFocus = { id: job.id, handler }
+      return selected
     },
     settle: (id, status) => {
       if (replyFocus?.id === id) {
@@ -115,15 +109,10 @@ function start() {
         replyFocus = undefined
       }
     },
-    afterAccepted: (reply, request) => {
-      if (sig.aborted) return
-      return forTopic(topicFor(reply.id))?.afterAccepted(reply, request)
-    },
+    afterAccepted: (reply, request) => currentFocus()?.afterAccepted(reply, request),
   }
   const approvals = nativeApprovals(db, account, sig, changed, { settled: fallback.settled, focus })
-  const ownerFor = (id) => (!sig.aborted && authorized(topicFor(id)) ? notifications() : undefined)
-  inbox.hasNotification = () =>
-    !sig.aborted && authorized(selection?.topic) && !!notifications()?.pending().length
+  inbox.hasNotification = () => !!ownerNotifications()?.pending().length
   const recovery = catchupWorker(
     db,
     account,
@@ -132,7 +121,7 @@ function start() {
     fallback.settled,
     undefined,
     focus,
-    ownerFor,
+    ownerNotifications,
   )
   catchup = recovery
   const dispatch = dispatcher(
@@ -143,15 +132,6 @@ function start() {
     recovery.wrap(
       managedChat(db, account.userID, {
         approvals,
-        beforeReply: async (job, topic) => {
-          selection = { id: job.id, topic }
-          const handler = forTopic(topic)
-          const selected = await handler?.route(job)
-          if (selected?.target === 'answer') {
-            replyFocus = { id: job.id, handler }
-            return selected.text
-          }
-        },
         reply: (job, signal, started) =>
           authorization.withTurn(job, signal, () => chat(job, signal, started)),
       }),
@@ -167,7 +147,7 @@ function start() {
         wx.presenting = true
         try {
           await recovery.afterAccepted(reply, request)
-          if (!sig.aborted) wx.remember(reply, topicFor(reply.id))
+          if (!sig.aborted) wx.remember(reply)
         } finally {
           wx.presenting = false
         }
@@ -258,7 +238,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.18.3',
+    release: '0.18.4',
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -510,7 +490,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.18.3', origin)
+  console.log('WANDS Bridge v0.18.4', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

@@ -16,25 +16,17 @@ const labels = {
     invalid: 'WANDS 邮箱或密码不正确。',
     denied: '请使用在组成员的个人 WANDS 账号登录。',
     language: '语言',
-    grant: '登录并授权',
-    permission: '登录后，工作 Agent 可使用本机的 WANDS 协作功能。密码不会发给 Agent。',
-    scopedPermission:
-      '本次仅授权当前工作 Agent 对话使用 WANDS 协作权限，退出登录或重启 Bridge 后失效。密码不会发给 Agent。',
-    confirm: '授权并继续',
-    cancel: '取消授权',
-    approveTitle: '授权当前对话',
-    approveIntro: (name) =>
-      '允许当前工作 Agent 对话使用 ' +
-      (name || '当前账号') +
-      ' 的 WANDS 协作权限，退出登录或重启 Bridge 后失效。',
+    permission:
+      '登录后，你在这台 Bridge 上的所有会话都会共用此账号，包括已配对的微信。密码不会发给 Agent。',
+    cancel: '取消登录',
     result: {
       waiting: ['正在连接 WANDS', '正在确认协作连接，请稍候。'],
-      authorized: ['已授权工作 Agent', '可以关闭此页，回到 Agent 继续。无需重复发送原来的请求。'],
-      cancelled: ['已取消授权', '可以关闭此页。需要时再让 Agent 发起授权。'],
-      expired: ['授权请求已过期', '请回到 Agent 重新发起授权。'],
-      changed: ['授权请求已失效', '连接或账号已变化，请回到 Agent 重新发起授权。'],
+      authorized: ['WANDS 登录成功', '可以关闭此页，回到 Agent 继续。无需重复发送原来的请求。'],
+      cancelled: ['已取消登录', '可以关闭此页。需要时再让 Agent 发起登录。'],
+      expired: ['登录请求已过期', '请回到 Agent 重新发起登录。'],
+      changed: ['登录请求已失效', '连接或账号已变化，请回到 Agent 重新发起登录。'],
       offline: ['协作服务暂时离线', '请检查网络，稍后回到 Agent 查看连接状态。'],
-      failed: ['未能确认授权', '请刷新页面重试，或回到 Agent 查看连接状态。'],
+      failed: ['未能确认登录', '请刷新页面重试，或回到 Agent 查看连接状态。'],
     },
   },
   'zh-HK': {
@@ -46,25 +38,17 @@ const labels = {
     invalid: 'WANDS 電郵或密碼不正確。',
     denied: '請使用在組成員的個人 WANDS 帳戶登入。',
     language: '語言',
-    grant: '登入並授權',
-    permission: '登入後，工作 Agent 可使用本機的 WANDS 協作功能。密碼不會傳給 Agent。',
-    scopedPermission:
-      '本次僅授權目前的工作 Agent 對話使用 WANDS 協作權限，登出或重新啟動 Bridge 後失效。密碼不會傳給 Agent。',
-    confirm: '授權並繼續',
-    cancel: '取消授權',
-    approveTitle: '授權目前的對話',
-    approveIntro: (name) =>
-      '允許目前的工作 Agent 對話使用 ' +
-      (name || '目前帳戶') +
-      ' 的 WANDS 協作權限，登出或重新啟動 Bridge 後失效。',
+    permission:
+      '登入後，這台 Bridge 上所有本人的對話都可以使用該帳戶，包括目前配對的微信。密碼不會傳給 Agent。',
+    cancel: '取消登入',
     result: {
       waiting: ['正在連接 WANDS', '正在確認協作連線，請稍候。'],
-      authorized: ['已授權工作 Agent', '可以關閉此頁，回到 Agent 繼續。無需重複傳送原來的請求。'],
-      cancelled: ['已取消授權', '可以關閉此頁。需要時再讓 Agent 發起授權。'],
-      expired: ['授權請求已過期', '請回到 Agent 重新發起授權。'],
-      changed: ['授權請求已失效', '連線或帳戶已變更，請回到 Agent 重新發起授權。'],
+      authorized: ['WANDS 登入成功', '可以關閉此頁，回到 Agent 繼續。無需重複傳送原來的請求。'],
+      cancelled: ['已取消登入', '可以關閉此頁。需要時再讓 Agent 發起登入。'],
+      expired: ['登入請求已過期', '請回到 Agent 重新發起登入。'],
+      changed: ['登入請求已失效', '連線或帳戶已變更，請回到 Agent 重新發起登入。'],
       offline: ['協作服務暫時離線', '請檢查網絡，稍後回到 Agent 查看連線狀態。'],
-      failed: ['未能確認授權', '請重新整理頁面，或回到 Agent 查看連線狀態。'],
+      failed: ['未能確認登入', '請重新整理頁面，或回到 Agent 查看連線狀態。'],
     },
   },
   en: {
@@ -76,29 +60,20 @@ const labels = {
     invalid: 'Incorrect WANDS email or password.',
     denied: 'Use an active personal WANDS account.',
     language: 'Language',
-    grant: 'Sign in and authorize',
     permission:
-      'Your work agent will be able to use WANDS collaboration on this Mac. Your password stays private.',
-    scopedPermission:
-      'Only this work agent conversation will get WANDS collaboration access. Access ends when you sign out or restart Bridge. Your password stays private.',
-    confirm: 'Authorize and continue',
-    cancel: 'Cancel authorization',
-    approveTitle: 'Authorize this conversation',
-    approveIntro: (name) =>
-      'Allow this work agent conversation to use WANDS collaboration as ' +
-      (name || 'the signed-in user') +
-      '. Access ends when you sign out or restart Bridge.',
+      'All your sessions on this Bridge, including paired WeChat, will share this sign-in. Your password stays private.',
+    cancel: 'Cancel sign-in',
     result: {
       waiting: ['Connecting to WANDS', 'Checking the collaboration connection. Please wait.'],
       authorized: [
-        'Agent authorized',
+        'Signed in to WANDS',
         'You can close this page and return to your agent. No need to repeat your request.',
       ],
       cancelled: [
-        'Authorization cancelled',
+        'Sign-in cancelled',
         'You can close this page and ask your agent to start again later.',
       ],
-      expired: ['Request expired', 'Ask your agent to start a new authorization.'],
+      expired: ['Request expired', 'Ask your agent to sign in again.'],
       changed: [
         'Request no longer valid',
         'Your connection or account changed. Ask your agent to start again.',
@@ -115,8 +90,8 @@ const labels = {
   },
 }
 
-// Use the SDK's compact layout for the account confirmation and the receipt.
-function agentCard(locale, t, title, detail, actions) {
+// Use the SDK's compact layout for the login receipt.
+function agentCard(locale, t, title, detail) {
   return h('div', { class: 'wands-auth wands-auth--compact' }, [
     h(
       'div',
@@ -151,7 +126,6 @@ function agentCard(locale, t, title, detail, actions) {
             h('h1', title),
             h('p', detail),
           ]),
-          actions,
         ]),
       ]),
     ]),
@@ -176,11 +150,7 @@ async function start() {
   async function status(decision) {
     const result = await api('wands/authorization', { id: agentId, ...decision })
     if (!result.ok || !Object.hasOwn(copy().result, result.phase)) throw Error(copy().failed)
-    if (
-      result.phase === 'waiting' &&
-      !result.submitted &&
-      !['login', 'approve'].includes(result.action)
-    )
+    if (result.phase === 'waiting' && !result.submitted && result.action !== 'login')
       return { phase: 'changed' }
     return result
   }
@@ -242,11 +212,11 @@ async function start() {
     }
   }
 
-  async function decide(decision) {
+  async function cancelLogin() {
     error.value = ''
     pending.value = true
     try {
-      authorization.value = await status(decision)
+      authorization.value = await status({ cancel: true })
     } catch {
       error.value = copy().failed
     } finally {
@@ -273,7 +243,7 @@ async function start() {
               id: 'cancelAuthorization',
               class: 'back',
               disabled: pending.value,
-              onClick: () => decide({ cancel: true }),
+              onClick: cancelLogin,
             },
             t.cancel,
           )
@@ -284,30 +254,7 @@ async function start() {
             { class: 'wands-auth__notice wands-auth__notice--error', role: 'alert' },
             error.value,
           )
-        if (grant?.action === 'approve') {
-          return agentCard(
-            locale,
-            t,
-            t.approveTitle,
-            t.approveIntro(grant.name || state.wands?.name),
-            [
-              cancel,
-              failure,
-              h(
-                'button',
-                {
-                  class: 'wands-auth__submit',
-                  id: 'approveAgent',
-                  disabled: pending.value,
-                  onClick: () => decide({ approve: true }),
-                },
-                t.confirm,
-              ),
-            ],
-          )
-        }
         const subtitle = phase === 'expired' ? t.expired : t.subtitle
-        const permission = grant?.scoped ? t.scopedPermission : t.permission
         const common = {
           locale: locale.value,
           'onUpdate:locale': (value) => {
@@ -329,8 +276,7 @@ async function start() {
             : h(WandsLogin, {
                 ...common,
                 title: t.title,
-                subtitle: agent ? subtitle + ' ' + permission : subtitle,
-                ...(agent && { messages: { 'login.submit': t.grant } }),
+                subtitle: subtitle + ' ' + t.permission,
                 signIn,
                 onSuccess: () => {
                   if (!agent) location.replace(settings)

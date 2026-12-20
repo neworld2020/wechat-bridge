@@ -299,13 +299,12 @@ function receiver(t) {
     db.sql.close()
     rmSync(dir, { recursive: true, force: true })
   })
-  const state = { ready: true, topic: 7, sent: [] }
+  const state = { ready: true, sent: [] }
   const wx = wechatChannel({
     db,
     account,
     signal: ctrl.signal,
-    authorized: (topic) => topic === state.topic,
-    active: () => state.active,
+    active: () => state.active?.id,
     ready: () => state.ready,
     send: async (_, msg, signal) => {
       state.sent.push({ ...msg, signal })
@@ -332,13 +331,13 @@ function receiver(t) {
     )
   }
   function begin() {
-    state.active = { id: queue.take().id, topic: 7 }
+    state.active = { id: queue.take().id }
   }
   function finish() {
     queue.finish(state.active.id, 'done', null)
     const reply = replies.take()
     replies.finish(reply.id, 'accepted', [], null)
-    wx.remember(reply, state.active.topic)
+    wx.remember(reply)
     state.active = undefined
   }
   return { ctrl, state, db, account, wx, add, begin, finish }
@@ -351,9 +350,9 @@ test('only the authorized running turn or its last accepted reply supplies the m
   assert.equal(wx.busy(), true)
   begin()
   assert.equal(wx.select(), undefined)
-  state.topic = 8
+  state.ready = false
   assert.equal(wx.select(true), undefined)
-  state.topic = 7
+  state.ready = true
   await wx.select(true)('current', ctrl.signal)
   finish()
   assert.equal(db.sql.prepare('SELECT context FROM replies').get().context, null)
@@ -374,15 +373,28 @@ test('only the authorized running turn or its last accepted reply supplies the m
   state.ready = false
   assert.equal(wx.select(), undefined)
   state.ready = true
-  state.topic = 8
-  assert.equal(wx.select(), undefined)
-  state.topic = 7
   account.token = 'repaired'
   assert.equal(wx.select(), undefined)
   account.token = 'session'
   ctrl.abort()
   assert.equal(wx.select(), undefined)
   assert.equal(state.sent[1].signal.aborted, true)
+})
+
+test('reconnecting cannot reuse a reply accepted while signed out or forgotten on logout', (t) => {
+  const { state, wx, add, begin, finish } = receiver(t)
+  state.ready = false
+  add('signed-out')
+  begin()
+  finish()
+  state.ready = true
+  assert.equal(wx.select(), undefined)
+  add('signed-in')
+  begin()
+  finish()
+  assert.equal(typeof wx.select(), 'function')
+  wx.forget()
+  assert.equal(wx.select(), undefined)
 })
 
 test('new arrivals, missing tokens and failed sends invalidate a previously usable route', async (t) => {

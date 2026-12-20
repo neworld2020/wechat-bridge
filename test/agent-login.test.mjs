@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
 import { agentLogin } from '../lib/agent-login.mjs'
 import { Inbox } from '../lib/store.mjs'
 
@@ -94,58 +93,93 @@ test('only one browser, explicit rejection and timeout invalidate even a previou
   assert.throws(() => login.permit('login', { authorization: pages[2] }))
 })
 
-test('the desktop session never binds a channel, consent is limited to the current conversation and service', async (t) => {
-  const { login, request, ctrl, pages, job, change, notices, context, collaboration } = setup(t)
+test('desktop login covers every live owner turn across topics and receiver lifetimes', async (t) => {
+  const { login, request, ctrl, pages, job, change, notices } = setup(t)
   change('online')
   assert.equal((await request()).authorized, true)
-  assert.equal(pages.length, 0)
-  let turn
-  job.topic = 45
-  await login.withTurn(job, ctrl.signal, async () => {
-    turn = job.collaboration.turn
-    assert.equal((await login.call({ op: 'access' }, turn)).phase, 'consent')
-    await assert.rejects(login.call({ op: 'members' }, turn))
-    const wait = request(turn)
-    await new Promise((resolve) => setImmediate(resolve))
-    assert.equal(notices.length, 1)
-    assert.doesNotMatch(notices[0], /secret-|private-|127\.0\.0\.1|绑定/)
-    const id = pages[0]
-    assert.equal(login.inspect(id).action, 'approve')
-    assert.equal(login.inspect(id).scoped, true)
-    assert.throws(() => login.permit('login', { authorization: id }))
-    assert.equal(login.inspect('unknown', { approve: true }).phase, 'changed')
-    await assert.rejects(login.call({ op: 'members' }, turn))
-    assert.equal(login.inspect(id, { approve: true }).phase, 'authorized')
-    assert.equal((await wait).authorized, true)
-    assert.deepEqual(await login.call({ op: 'members' }, turn), ['demo'])
-  })
-  await assert.rejects(login.call({ op: 'members' }, turn))
-  await assert.rejects(login.call({ op: 'members' }))
-  const check = async (topic, signal, expected) => {
+  let previous
+  const check = async (topic, signal) => {
     const next = { ...job, topic }
     await login.withTurn(next, signal, async () => {
-      const access = await login.call({ op: 'access' }, next.collaboration.turn)
-      assert.equal(access.authorized, expected)
+      const ref = next.collaboration.turn
+      if (previous) await assert.rejects(login.call({ op: 'members' }, previous))
+      const access = await login.call({ op: 'access' }, ref)
+      assert.equal(access.authorized, true)
+      assert.deepEqual(await login.call({ op: 'members' }, ref), ['demo'])
+      assert.deepEqual(await request(ref), access)
+      previous = ref
     })
+    await assert.rejects(login.call({ op: 'members' }, previous))
   }
-  await check(45, ctrl.signal, true)
-  await check(46, ctrl.signal, false)
-  await check(45, new AbortController().signal, false)
-  change('disconnected')
-  collaboration.service = { call: () => ['new identity'] }
-  change('online')
-  await check(45, ctrl.signal, false)
-  assert.equal(login.allows(ctrl.signal, 46), false)
-  context.revision = 'changed'
-  assert.equal(login.inspect(pages[0], { approve: true }).phase, 'changed')
+  await check(45, ctrl.signal)
+  await check(46, ctrl.signal)
+  await check(45, new AbortController().signal)
+  await assert.rejects(login.call({ op: 'members' }))
+  assert.deepEqual(pages, [])
+  assert.deepEqual(notices, [])
 })
+
+test('a live turn loses WANDS access on expiry or logout and cannot reuse an old service', async (t) => {
+  const { login, ctrl, job, change, collaboration } = setup(t)
+  change('online')
+  let stillCurrent
+  collaboration.service.call = (_, check) => {
+    stillCurrent = check
+    return ['demo']
+  }
+  await login.withTurn(job, ctrl.signal, async () => {
+    const ref = job.collaboration.turn
+    assert.deepEqual(await login.call({ op: 'members' }, ref), ['demo'])
+    assert.equal(stillCurrent(), true)
+    for (const phase of ['expired', 'disconnected']) {
+      change(phase)
+      assert.equal(stillCurrent(), false)
+      assert.equal((await login.call({ op: 'access' }, ref)).phase, phase)
+      await assert.rejects(login.call({ op: 'members' }, ref))
+    }
+    collaboration.service = { call: () => ['new identity'] }
+    change('online')
+    assert.equal(stillCurrent(), false)
+    assert.equal((await login.call({ op: 'access' }, ref)).phase, 'changed')
+    await assert.rejects(login.call({ op: 'members' }, ref))
+  })
+  await login.withTurn(job, ctrl.signal, async () => {
+    const ref = job.collaboration.turn
+    assert.deepEqual(await login.call({ op: 'members' }, ref), ['new identity'])
+    ctrl.abort()
+    await assert.rejects(login.call({ op: 'members' }, ref))
+  })
+})
+
+test('renewing an expired Bridge login resumes the requesting turn exactly once', async (t) => {
+  const { login, job, ctrl, change, request, pages, collaboration, context } = setup(t)
+  change('expired')
+  await login.withTurn(job, ctrl.signal, async () => {
+    const ref = job.collaboration.turn
+    const waiting = request(ref)
+    const grant = login.permit('login', { authorization: pages[0] })
+    login.committing(grant)
+    change('connecting')
+    collaboration.service = { call: () => ['renewed'] }
+    context.revision = 'renewed'
+    login.committed(grant)
+    change('online')
+    assert.equal((await waiting).authorized, true)
+    assert.deepEqual(await login.call({ op: 'members' }, ref), ['renewed'])
+    assert.equal((await request(ref)).authorized, true)
+    assert.equal(pages.length, 1)
+  })
+})
+
 test('a different WeChat pairing or revision cannot consume the pending authorization', async (t) => {
-  const { login, request, ctrl, pages, job, context } = setup(t)
+  const { login, request, ctrl, pages, job, context, notices } = setup(t)
   await login.withTurn(job, ctrl.signal, async () => {
     const ref = job.collaboration.turn
     const waiting = request(ref)
     assert.equal((await request()).phase, 'busy')
-    assert.equal(login.inspect(pages[0], { approve: true }).phase, 'waiting')
+    assert.equal(notices.length, 1)
+    assert.doesNotMatch(notices[0], /secret-|private-|127\.0\.0\.1|绑定/)
+    assert.equal(login.inspect(pages[0]).phase, 'waiting')
     const args = { authorization: pages[0] }
     const grant = login.permit('login', args)
     context.account.token = 'new-connection'

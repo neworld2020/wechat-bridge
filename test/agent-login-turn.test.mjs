@@ -142,10 +142,11 @@ async function codex() {
       answer(JSON.stringify({ summaries: ['上一条回答摘要'] }))
       continue
     }
-    assert.equal(text, '查一下 WANDS 成员')
+    const lookup = text.endsWith('查一下已发布的技能')
+    if (!lookup) assert.equal(text, '查一下 WANDS 成员')
     const config = process.argv.find((arg) => arg.startsWith('mcp_servers.wands_bridge='))
     // The real app-server checks this *before* dispatching the MCP call.
-    // A generic prompt here would hide the only actual consent UI.
+    // A generic prompt here would hide the actual login page.
     assert.match(config, /,tools=\{wands_login=\{approval_mode="approve"\}\}\}$/)
     assert.doesNotMatch(config, /default_tools_approval_mode/)
     assert.equal(config.match(/approval_mode/g).length, 1)
@@ -170,6 +171,13 @@ async function codex() {
     try {
       await rpc('initialize')
       assert.ok((await rpc('tools/list')).tools.some((t) => t.name === 'wands_login'))
+      if (lookup) {
+        assert.equal((await read('access')).authorized, true)
+        assert.deepEqual((await read('skills')).skills, [])
+        assert.equal((await read('notificationStatus')).wechat, true)
+        answer('还没有发布技能')
+        continue
+      }
       assert.equal((await read('access')).authorized, false)
       assert.equal((await call('members')).isError, true)
       const notify = () =>
@@ -319,6 +327,28 @@ test('ordinary WeChat fallback, wake-up summary and expansion need no WANDS logi
   assert.equal((await call('/api/state')).wands.phase, 'disconnected')
 })
 
+test('desktop sign-in lets WeChat query published skills after a topic change and receiver restart', async (t) => {
+  const { call, wait, sent, opened, message } = await fixture(t)
+  const login = await call('/api/wands/login', {
+    revision: (await call('/api/state')).settingsRevision,
+    email: 'test@fixture.invalid',
+    password: 'private-password',
+  })
+  assert.equal(login.ok, true)
+  await wait(async () => (await call('/api/state')).wands.phase === 'online')
+  message('查一下已发布的技能')
+  await wait(async () => (await call('/api/messages'))[0]?.codex?.delivery === 'accepted')
+  assert.equal((await call('/api/pause', {})).ok, true)
+  assert.equal((await call('/api/resume', {})).ok, true)
+  message('换个话题，查一下已发布的技能')
+  await wait(() => sent.length >= 2)
+  assert.deepEqual(
+    sent.map((m) => m.item_list[0].text_item.text),
+    ['还没有发布技能', '还没有发布技能'],
+  )
+  assert.deepEqual(opened, [])
+})
+
 test('one agent conversation signs in and reads members without persisting any channel binding', async (t) => {
   const { dir, call, wait, sent, opened, pushes, message, starts } = await fixture(t)
   message('查一下 WANDS 成员')
@@ -331,8 +361,10 @@ test('one agent conversation signs in and reads members without persisting any c
   assert.equal(before.collaboration, 'inactive')
   assert.equal((await call('/api/messages'))[0].codex.status, 'running')
   const inspect = () => call('/api/wands/authorization', { id })
-  assert.equal((await inspect()).scoped, true)
-  assert.equal((await inspect()).wechat, undefined)
+  const pending = await inspect()
+  assert.equal(pending.action, 'login')
+  assert.equal(pending.scoped, undefined)
+  assert.equal(pending.wechat, undefined)
   // Editing a Bridge destination in another tab cannot expire this live sign-in.
   const changed = await call('/api/bark', {
     revision: before.bark.revision,
@@ -361,7 +393,7 @@ test('one agent conversation signs in and reads members without persisting any c
   assert.equal(after.wands.phase, 'online')
   assert.equal(starts(), 1)
   assert.equal(opened.length, 1)
-  assert.match(sent[0].item_list[0].text_item.text, /WANDS/)
+  assert.match(sent[0].item_list[0].text_item.text, /WANDS 登录页/)
   assert.equal((await login()).ok, false)
   assert.deepEqual(sent.map((m) => m.item_list[0].text_item.text).slice(1), [
     '正在查询',

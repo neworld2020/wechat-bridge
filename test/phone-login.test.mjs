@@ -41,17 +41,16 @@ async function fixture(t) {
   const db = new Inbox('bot', dir)
   const account = { botID: 'bot', userID: 'fixture-wx-owner', token: 'fixture-wx-token' }
   const current = { account, db, revision: 1 }
-  const ctrl = new AbortController()
-  const collaboration = wandsSettings({ dir, changed: () => {} })
-  await collaboration.initialize()
   const messages = [],
     links = []
   let count = 0,
-    credential
-  const login = agentLogin({
+    credential,
+    ctrl,
+    collaboration,
+    login
+  const options = {
     origin: 'http://127.0.0.1:17326',
     current: () => current,
-    collaboration,
     launchPage: async (url) => {
       links.push(url)
     },
@@ -66,11 +65,21 @@ async function fixture(t) {
       current.revision++
       login.committed(p)
     },
-  })
-  t.after(async () => {
+  }
+  async function start() {
+    ctrl = new AbortController()
+    collaboration = wandsSettings({ dir, changed: () => {} })
+    await collaboration.initialize()
+    login = agentLogin({ ...options, collaboration })
+  }
+  async function stop() {
     login.close()
     ctrl.abort()
     await collaboration.close()
+  }
+  await start()
+  t.after(async () => {
+    await stop()
     db.sql.close()
     globalThis.fetch = network
     relay.closeAllConnections()
@@ -126,14 +135,24 @@ async function fixture(t) {
     return { info, send }
   }
   return {
-    login,
+    get login() {
+      return login
+    },
     turn,
     page,
     calls,
     current,
     links,
     messages,
-    collaboration,
+    get collaboration() {
+      return collaboration
+    },
+    async restart() {
+      await stop()
+      await start()
+      for (let i = 0; i < 100 && collaboration.view().phase === 'connecting'; i++) await delay(10)
+      assert.equal(collaboration.view().phase, 'online')
+    },
     path: join(dir, 'collaboration.json'),
     credentialStatus: async () =>
       (await network(path + '/v1/me', { headers: { authorization: 'Bearer ' + credential } }))
@@ -141,7 +160,7 @@ async function fixture(t) {
   }
 }
 
-test('WeChat opens a one-time phone link only on demand, resumes the same request and isolates topics', async (t) => {
+test('one phone login covers skill lookups across topics, restart and re-pairing until logout', async (t) => {
   const h = await fixture(t)
   await h.turn(3, async (call) => {
     assert.equal((await call('access')).phase, 'disconnected')
@@ -151,7 +170,7 @@ test('WeChat opens a one-time phone link only on demand, resumes the same reques
     const { info, send } = await h.page(0)
     assert.equal(info.action, 'login')
     assert.equal(existsSync(h.path), false)
-    await assert.rejects(call('skills'), /授权/)
+    await assert.rejects(call('skills'), /wands_login/)
     assert.equal(h.messages.length, 1)
     assert.equal((await send('approve')).phase, 'approved')
     assert.equal((await pending).authorized, true)
@@ -167,22 +186,30 @@ test('WeChat opens a one-time phone link only on demand, resumes the same reques
   assert.match(JSON.parse(config).token, /^wb1_/)
   assert.equal(statSync(h.path).mode & 0o077, 0)
   assert.equal(await h.credentialStatus(), 200)
-  await h.turn(3, async (call) => assert.equal((await call('login')).authorized, true))
+  const lookup = async (call) => {
+    const access = await call('access')
+    assert.equal(access.authorized, true)
+    assert.deepEqual((await call('skills')).skills, [])
+    assert.deepEqual(await call('login'), access)
+  }
+  await h.turn(3, lookup)
+  await h.turn(4, lookup)
+  await h.restart()
+  await h.turn(4, lookup)
+  h.current.account.token = 'fixture-wx-repaired'
+  h.current.revision++
+  await h.turn(5, lookup)
+  assert.equal(h.calls.filter((path) => path === '/v1/device/start').length, 1)
   assert.equal(h.messages.length, 1)
-  await h.turn(4, async (call) => {
-    assert.equal((await call('access')).phase, 'consent')
-    const waiting = call('login')
-    const { info, send } = await h.page(1)
-    assert.equal(info.action, 'approve')
-    await send('approve')
-    assert.equal((await waiting).authorized, true)
-    assert.equal((await send('inspect')).phase, 'completed')
-  })
   assert.deepEqual(h.links, [])
   assert.equal(readFileSync(h.path, 'utf8'), config)
   await h.collaboration.update('logout', {})
   assert.equal(await h.credentialStatus(), 401)
   assert.equal(existsSync(h.path), false)
+  await h.turn(5, async (call) => {
+    assert.equal((await call('access')).phase, 'disconnected')
+    await assert.rejects(call('skills'), /wands_login/)
+  })
 })
 test('phone cancellation or changed pairing never approves or writes a session', async (t) => {
   const h = await fixture(t)

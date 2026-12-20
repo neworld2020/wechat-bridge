@@ -115,7 +115,7 @@ function call(command, dir, turn) {
         ? '本机尚未接通 WANDS Bridge，请先启动或更新 Bridge。'
         : '本机尚未接通 WANDS 协作服务，请确认登录和启动状态。'
       const unknown = access
-        ? '未收到 WANDS 授权结果，请检查当前登录状态。'
+        ? '未收到 WANDS 登录结果，请检查当前登录状态。'
         : command?.op === 'notify'
           ? '未收到通知回执，请先查看最近通知，勿换键重发。'
           : '未收到本机回执，请先核对操作结果，勿重复提交。'

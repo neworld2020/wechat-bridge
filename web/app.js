@@ -558,7 +558,7 @@ function updateWands() {
   $('wandsIntro').textContent = {
     expired: '登录已失效，请用原来的个人 WANDS 账号重新登录。',
     connecting: '正在连接 WANDS 中转服务。',
-    online: '已连接中转服务。给同事留言、共享或调用技能都可以直接告诉工作 Agent。',
+    online: '你在这台 Bridge 上的所有会话共用此账号，重启后仍可使用。',
     offline: '暂时无法连接中转服务，Bridge 会自动重试。',
     custom: '此连接由本机配置文件管理。请在原配置中更改账号。',
   }[phase]

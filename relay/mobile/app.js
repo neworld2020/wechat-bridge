@@ -6,7 +6,7 @@ const auth = createWandsAuthClient({ baseUrl: '/api' })
 const receipts = {
   loading: ['正在核对授权请求', '请稍候。'],
   approved: ['已提交授权', '正在等 Mac 上的 Bridge 接收授权，请稍候。'],
-  claimed: ['Mac 已接收授权', '正在确认本次微信对话已接通 WANDS…'],
+  claimed: ['Mac 已接收授权', '正在确认 Bridge 已连接 WANDS…'],
   completed: ['授权成功', '请回微信查看原请求的处理进度，无需再次发送。'],
   cancelled: ['已取消授权', '可以关闭此页。需要时再回微信发起授权。'],
   failed: ['未能完成授权', '请回微信查看进度，必要时再发起授权。'],
@@ -213,7 +213,7 @@ export function start(phone) {
           h(
             'p',
             login
-              ? '本次也会授权当前微信对话。重启 Bridge 或退出登录后，对话授权失效。不会绑定微信。'
+              ? '你在这台 Bridge 上的所有会话都会共用此账号，包括已配对的微信。重启后登录仍然有效。'
               : '仅授权当前对话，不延长 Mac 上的登录。重启 Bridge 或退出登录后授权失效。不会绑定微信。',
           ),
         ]),

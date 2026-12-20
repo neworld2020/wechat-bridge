@@ -190,7 +190,7 @@ test('a native notification approval identifies the owner and shows the body, no
   await pending
   assert.equal(previews.length, 1)
   assert.match(previews[0], /向你发送即时通知/)
-  assert.match(previews[0], /已授权的微信对话.*Bark/)
+  assert.match(previews[0], /当前配对的微信.*Bark/)
   assert(previews[0].includes(notify.text))
   assert(!previews[0].includes(notify.key))
 })

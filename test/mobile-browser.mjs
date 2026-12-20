@@ -70,11 +70,11 @@ try {
       delete headers[h]
     await r.fulfill({ status: res.status, headers, body: Buffer.from(await res.arrayBuffer()) })
   })
-  for (const action of ['login', 'approve', 'cancel']) {
+  for (const action of ['login', 'renew', 'cancel']) {
     const grant = await phoneLogin(
       {
-        action: action === 'cancel' ? 'login' : action,
-        member: action === 'approve' ? alice.id : undefined,
+        action: 'login',
+        member: action === 'renew' ? alice.id : undefined,
       },
       AbortSignal.timeout(20000),
       { fetchImpl: route, interval: 100 },
@@ -92,6 +92,7 @@ try {
       await page.locator('[autocomplete=current-password]').fill('fixture-password')
       await page.getByRole('button', { name: '下一步' }).click()
       await page.getByText(grant.code).waitFor()
+      await page.getByText(/所有会话都会共用此账号/).waitFor()
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
         false,
@@ -99,9 +100,8 @@ try {
       await page.getByText('核对一致，确认授权').click()
       const receipt = await wait
       assert.equal(receipt.phase, 'approved')
-      assert.equal(receipt.config?.member ?? receipt.member, alice.id)
-      if (action === 'login') assert.ok(receipt.config.token.startsWith('wb1_'))
-      if (action === 'approve') assert.equal(receipt.config, undefined)
+      assert.equal(receipt.config.member, alice.id)
+      assert.ok(receipt.config.token.startsWith('wb1_'))
       await page.getByText('Mac 已接收授权').waitFor()
       assert.equal(await page.getByText('授权成功').count(), 0)
       await grant.finish(true)

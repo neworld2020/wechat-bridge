@@ -5,7 +5,7 @@ import { agentLogin } from './lib/agent-login.mjs'
 import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
-import { barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
+import { bridgeBark, barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
 import { wechatChannel } from './lib/notifications.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
 import { nativeApprovals } from './lib/approvals.mjs'
@@ -41,17 +41,18 @@ const changed = () => {
   version++
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
+const bark = bridgeBark(root)
 // This listener continues to receive work even when WeChat is stopped.
 const collaboration = wandsSettings({
   dir: root,
   changed,
   channels: {
+    bark,
     wechat: (interactive) => (catchup?.awaiting() ? undefined : channel?.select(interactive)),
     defer: () => channel?.busy(),
   },
 })
-// Only a verified WANDS sign-in can manage a destination. The pairing flow
-// cannot write it or claim a destination from another account.
+// The personal journal still requires WANDS. The local Bark destination does not.
 function notifications() {
   if (!collaboration.busy && collaboration.view().phase === 'online')
     return collaboration.service?.notifications
@@ -82,10 +83,7 @@ function start() {
     if (selection && !chatText(inbox.parts(id))) return selection.topic
   }
   const authorized = (topic) => topic != null && authorization.allows(sig, topic)
-  inbox.barkFor = (id) => {
-    if (sig.aborted || (id != null && !authorized(topicFor(id)))) return
-    return notifications()?.bark
-  }
+  inbox.barkFor = () => (sig.aborted ? undefined : bark.current)
   const wx = wechatChannel({
     db,
     account,
@@ -234,8 +232,7 @@ async function updateLogin(action, args, grant, device) {
       if (args.revision !== settingsRevision)
         throw new ClientError('登录设置已变化，请重新打开窗口。')
       if (grant) authorization.committing(grant)
-      fallback?.reset()
-      catchup?.clear()
+      catchup?.clearOwner()
       channel?.forget()
     },
     device,
@@ -261,7 +258,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.18.2',
+    release: '0.18.3',
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -269,7 +266,7 @@ function status() {
     lastOK: state.lastOK,
     bot: account ? account.botID.split('@')[0].slice(-4) : null,
     login: login.view,
-    bark: { ...barkView(notifications()?.bark), configurable: !!notifications() },
+    bark: { ...barkView(bark.current), configurable: true, revision: bark.revision },
     settingsRevision,
   }
 }
@@ -395,7 +392,9 @@ async function route(req, res) {
   }
   if (!args || typeof args !== 'object' || Array.isArray(args)) return res.writeHead(400).end()
   if (path === '/api/wands/authorization') return json(authorization.inspect(args.id, args))
-  if (collaboration.busy) return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
+  const editingBark = path === '/api/bark' || path === '/api/bark/test'
+  if (!editingBark && collaboration.busy)
+    return json({ ok: false, error: '正在更新协作连接，请稍后再试。' })
   const wandsAction = /^\/api\/wands\/(login|logout|forgot)$/.exec(path)?.[1]
   if (wandsAction) {
     const ready = () => args.revision === settingsRevision
@@ -429,27 +428,25 @@ async function route(req, res) {
       changed()
     }
   }
-  if (['/api/bark', '/api/bark/test', '/api/pair'].includes(path)) {
-    const pairing = path === '/api/pair'
-    const testing = path === '/api/bark/test'
+  if (path === '/api/pair') {
     if (args.revision !== settingsRevision)
       return json({ ok: false, error: '连接或设置已变更，请关闭窗口后重新打开。' })
-    if (pairing) {
-      if (Object.keys(args).some((k) => !['revision', 'refresh'].includes(k)))
-        return json({ ok: false, error: '微信配对不接收通知设置。' })
-      if (args.refresh === true) {
-        if (!['qr', 'expired', 'error'].includes(login.view.phase)) return res.writeHead(409).end()
-      } else if (login.view.phase !== 'idle')
-        return json({ ok: false, error: '请先完成当前配对。' })
-      void login.start(account)
-      return json({ ok: true })
-    }
-    const owner = notifications()
-    if (!owner) return json({ ok: false, error: '请先登录 WANDS 再配置本人通知。' })
+    if (Object.keys(args).some((k) => !['revision', 'refresh'].includes(k)))
+      return json({ ok: false, error: '微信配对不接收通知设置。' })
+    if (args.refresh === true) {
+      if (!['qr', 'expired', 'error'].includes(login.view.phase)) return res.writeHead(409).end()
+    } else if (login.view.phase !== 'idle') return json({ ok: false, error: '请先完成当前配对。' })
+    void login.start(account)
+    return json({ ok: true })
+  }
+  if (editingBark) {
+    const testing = path === '/api/bark/test'
+    if (args.revision !== bark.revision)
+      return json({ ok: false, error: 'Bark 设置已变更，请重新打开窗口。' })
     let config = null
     if (testing || args.disable !== true) {
       try {
-        config = barkConfig(args, owner.bark)
+        config = barkConfig(args, bark.current)
       } catch {
         return json({ ok: false, error: '请填写 Bark 设备密钥，或粘贴包含密钥的 HTTPS 推送地址。' })
       }
@@ -459,8 +456,8 @@ async function route(req, res) {
         const result = await pushBark(
           config,
           'WANDS · 测试通知',
-          'Bark 本人通知已连接。',
-          owner.signal,
+          '这台 Mac 上的 Bridge 已连接 Bark。',
+          bark.signal,
         )
         if (result !== 'accepted')
           return json({ ok: false, error: 'Bark 拒绝了测试通知，请核对设备密钥。' })
@@ -468,12 +465,11 @@ async function route(req, res) {
         return json({ ok: false, error: '没有收到 Bark 的有效回执，请检查地址和网络。' })
       }
     } else {
-      owner.configure(config)
+      bark.configure(config)
       fallback?.reset()
       if (!config || config.includeBody) catchup?.clear()
-      settingsRevision = randomBytes(12).toString('hex')
       changed()
-      return json({ ok: true, revision: settingsRevision })
+      return json({ ok: true, revision: bark.revision })
     }
   } else if (path === '/api/pin') void login.submit(args.pin)
   else if (path === '/api/cancel') login.cancel()
@@ -514,7 +510,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.18.2', origin)
+  console.log('WANDS Bridge v0.18.3', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

@@ -514,10 +514,7 @@ async function sync() {
     ) {
       history.replaceState(null, '', '/')
       openWands()
-    } else if (
-      location.search === '?settings=bark' &&
-      s.wands?.phase !== 'connecting'
-    ) {
+    } else if (location.search === '?settings=bark') {
       history.replaceState(null, '', '/')
       openBackup()
     } else if (firstLoad && !s.bot && s.login.phase === 'idle' && !location.search && !location.hash) {
@@ -610,11 +607,8 @@ window.addEventListener('hashchange', sync)
 
 const backup = $('backup')
 let editing = null
-function needsLogin() {
-  return ['disconnected', 'expired'].includes(state.wands?.phase)
-}
 function backupLabel(bark) {
-  if (!bark?.configurable) return needsLogin() ? '需登录 WANDS' : '暂不可用'
+  if (!bark?.configurable) return '暂不可用'
   if (!bark.enabled) return 'Bark 未启用'
   return bark.includeBody ? 'Bark 附正文' : 'Bark 仅提醒'
 }
@@ -626,10 +620,10 @@ function updateBackup() {
   if (
     backup.open &&
     !editing.submitting &&
-    (!bark?.configurable || editing.revision !== state.settingsRevision)
+    (!bark?.configurable || editing.revision !== bark.revision)
   ) {
     backup.close()
-    showError('账号或通知设置已变更，请重新打开本人通知。')
+    showError('Bark 设置已变更，请重新打开本机通知。')
   }
 }
 function updateButtons() {
@@ -642,14 +636,10 @@ function updateButtons() {
 }
 function openBackup() {
   if (backup.open) return
-  if (needsLogin()) return location.assign('/wands/login?settings=bark')
-  if (!state.bark?.configurable) return openWands()
-  const saved = state.bark.enabled
-  editing = { saved, revision: state.settingsRevision }
+  if (!state.bark?.configurable) return showError('暂时无法配置 Bark，请刷新页面再试。')
+  const { enabled: saved, revision } = state.bark
+  editing = { saved, revision }
   $('backupForm').reset()
-  const owner = state.wands?.name ? 'WANDS 账号「' + state.wands.name + '」' : '当前 WANDS 账号'
-  $('backupIntro').textContent =
-    '为' + owner + '设置本机通知。优先发送到已授权的微信对话，微信不可用或发送结果未知时改用 Bark。'
   $('barkKey').placeholder = saved ? '留空沿用已保存的密钥' : 'https://api.day.app/你的密钥'
   $('keyHint').textContent = saved
     ? '当前服务为 ' + state.bark.host + '，密钥仅保存在本机。'

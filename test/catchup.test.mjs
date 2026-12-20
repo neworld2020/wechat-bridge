@@ -22,7 +22,8 @@ function fixture(t, options = {}) {
     events = []
   let id = 0,
     ctrl,
-    run
+    run,
+    resetOwner
   function start() {
     ctrl?.abort()
     ctrl = new AbortController()
@@ -50,6 +51,7 @@ function fixture(t, options = {}) {
       undefined,
       options.ownerFor,
     )
+    resetOwner = wake.clearOwner
     const deliver = deliveryWorker(
       db,
       account,
@@ -110,6 +112,7 @@ function fixture(t, options = {}) {
     calls,
     notices,
     events,
+    resetOwner: () => resetOwner(),
     start,
     send,
     states: () =>
@@ -219,21 +222,54 @@ test('body opt-in, disabled Bark and another pairing never expose old answers', 
   }
 })
 
-test('only failed jobs with a matching WANDS destination can alert or enter catch-up', async (t) => {
+test('enabling Bark later never exposes an earlier failed job', async (t) => {
   const h = fixture(t)
-  h.db.barkFor = (id) => (id === 1 ? undefined : h.settings.bark)
-  await h.send('未授权的任务', 'bad')
+  const original = h.settings.bark
+  delete h.settings.bark
+  await h.send('启用前的任务', 'bad')
   assert.deepEqual(h.states(), [])
   assert.equal(h.notices.length, 0)
-  await h.send('已授权的任务', 'bad')
+  h.settings.bark = original
+  await h.send('启用后的任务', 'bad')
   assert.deepEqual(h.states(), ['pending'])
   assert.equal(h.notices.length, 1)
-  h.db.barkFor = (id) => (id === undefined ? h.settings.bark : undefined)
   await h.send('回来')
   assert.deepEqual(h.states(), ['offered'])
   await h.send('好')
-  assert.match(h.messages.at(-1).text, /已授权的任务/)
-  assert.doesNotMatch(h.messages.at(-1).text, /未授权的任务/)
+  assert.match(h.messages.at(-1).text, /启用后的任务/)
+  assert.doesNotMatch(h.messages.at(-1).text, /启用前的任务/)
+})
+
+test('ordinary missed replies survive WANDS sign-in and logout before and after an offer', async (t) => {
+  const h = fixture(t, { ownerFor: () => undefined })
+  await h.send('普通问题', 'bad')
+  h.resetOwner()
+  assert.deepEqual(h.states(), ['pending'])
+  h.start()
+  await h.send('唤醒')
+  h.resetOwner()
+  assert.deepEqual(h.states(), ['offered'])
+  await h.send('好')
+  assert.match(h.messages.at(-1).text, /普通问题/)
+})
+
+test('switching owner invalidates mixed numbering without losing ordinary replies', async (t) => {
+  const source = { pending: () => [] }
+  let signedIn = false
+  const h = fixture(t, { ownerFor: () => (signedIn ? source : undefined) })
+  await h.send('普通问题', 'bad')
+  signedIn = true
+  await h.send('受保护的问题', 'bad')
+  await h.send('唤醒')
+  assert.deepEqual(h.states(), ['offered', 'offered'])
+  h.resetOwner()
+  signedIn = false
+  assert.deepEqual(h.states(), ['pending', 'dismissed'])
+  await h.send('好')
+  assert.match(h.messages.at(-1).text, /1 条回复/)
+  await h.send('展开')
+  assert.match(h.messages.at(-1).text, /普通问题/)
+  assert.doesNotMatch(h.messages.at(-1).text, /受保护/)
 })
 
 test('a photo or untranscribed voice wakes locally only when needed, with excerpt fallback', async (t) => {

@@ -60,7 +60,7 @@
             <i data-icon="members"></i>WANDS 协作<span id="wandsStatus"></span>
           </button>
           <button id="backupSettings" aria-haspopup="dialog" hidden>
-            <i data-icon="bell"></i>本人通知<span id="backupStatus"></span>
+            <i data-icon="bell"></i>本机通知<span id="backupStatus"></span>
           </button>
           <button id="pair" class="bare"><i data-icon="scan"></i><span>重新配对</span></button>
         </div>
@@ -81,7 +81,7 @@
         <strong id="wandsName"></strong>
       </div>
       <p id="wandsExitNote" class="note" hidden>
-        退出后，本机协作和该账号的通知会暂停，对话授权也会失效。如需撤销已发布的技能，请先告诉工作 Agent。
+        退出后，本机协作暂停，对话授权失效，Bark 设置保留。如需撤销已发布的技能，请先告诉工作 Agent。
       </p>
       <div id="wandsFeedback" role="status"></div>
       <div class="backupActions">
@@ -95,8 +95,11 @@
         <i data-icon="close"></i>
       </button>
       <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
-      <h2 id="backupTitle">Bark 本人通知 <small>可选</small></h2>
-      <p id="backupIntro"></p>
+      <h2 id="backupTitle">Bark 备用通知 <small>可选</small></h2>
+      <p id="backupIntro">
+        微信不可用、发送失败或未收到回执时，本机 Bridge 会用 Bark 通知你。退出或切换 WANDS
+        账号、重新配对微信后，仍会沿用此地址和正文选项。
+      </p>
       <form id="backupForm" autocomplete="off">
         <label for="barkKey">推送地址或设备密钥</label>
         <div class="keyLine">

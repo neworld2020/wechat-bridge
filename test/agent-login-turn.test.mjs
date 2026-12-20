@@ -20,7 +20,9 @@ async function isolate() {
   const listen = Server.prototype.listen
   Server.prototype.listen = function (port, ...args) {
     if (typeof port !== 'number') return listen.call(this, port, ...args)
-    this.once('listening', () => process.send({ port: this.address().port }))
+    this.once('listening', () =>
+      process.send({ port: this.address().port, host: '127.0.0.1:' + port }),
+    )
     return listen.call(this, 0, ...args)
   }
   child.execFile = (file, args, options, done) => {
@@ -28,16 +30,18 @@ async function isolate() {
     process.send({ opened: args[0] })
     done(null, '')
   }
-  const incoming = [
-    {
+  const incoming = []
+  let next = 0
+  process.on('message', ({ text }) => {
+    incoming.push({
       from_user_id: 'owner',
       message_type: 1,
-      message_id: 'question',
+      message_id: String(++next),
       context_token: 'fixture-context',
       create_time_ms: Date.now(),
-      item_list: [{ type: 1, text_item: { text: '查一下 WANDS 成员' } }],
-    },
-  ]
+      item_list: [{ type: 1, text_item: { text } }],
+    })
+  })
   https.request = (url, options, callback) => {
     const req = new EventEmitter()
     req.end = (body) => {
@@ -96,6 +100,16 @@ async function codex() {
   const send = (msg) => console.log(JSON.stringify(msg))
   const threadId = 'thread',
     turnId = 'turn'
+  const answer = (text) => {
+    send({
+      method: 'item/completed',
+      params: { threadId, turnId, item: { type: 'agentMessage', phase: 'final_answer', text } },
+    })
+    send({
+      method: 'turn/completed',
+      params: { threadId, turn: { id: turnId, status: 'completed' } },
+    })
+  }
   for await (const line of createInterface({ input: process.stdin })) {
     const { id, method, params } = JSON.parse(line)
     if (id === undefined) continue
@@ -103,12 +117,32 @@ async function codex() {
       {
         'project/list': { data: [] },
         'project/create': { project: { id: 'p' } },
-        'thread/start': { thread: { id: threadId } },
+        'thread/start': {
+          thread: { id: threadId },
+          cwd: params?.cwd,
+          approvalPolicy: params?.approvalPolicy,
+          sandbox: { type: 'readOnly', networkAccess: false },
+        },
+        'thread/resume': { thread: { id: threadId } },
         'turn/start': { turn: { id: turnId } },
       }[method] || {}
     send({ id, result })
     if (method !== 'turn/start') continue
-    assert.equal(params.input[0].text, '查一下 WANDS 成员')
+    const text = params.input[0].text
+    if (text === '普通问题') {
+      answer('模拟微信拒绝')
+      continue
+    }
+    if (text === '你好') {
+      answer('你好，我在。')
+      continue
+    }
+    if (params.outputSchema?.properties?.summaries) {
+      assert.deepEqual(JSON.parse(text).answers, ['模拟微信拒绝'])
+      answer(JSON.stringify({ summaries: ['上一条回答摘要'] }))
+      continue
+    }
+    assert.equal(text, '查一下 WANDS 成员')
     const config = process.argv.find((arg) => arg.startsWith('mcp_servers.wands_bridge='))
     // The real app-server checks this *before* dispatching the MCP call.
     // A generic prompt here would hide the only actual consent UI.
@@ -153,25 +187,14 @@ async function codex() {
       assert.equal(JSON.parse((await notify()).content[0].text).wechat, 'accepted')
       assert.equal((await read('access')).authorized, true)
       const [member] = await read('members')
-      send({
-        method: 'item/completed',
-        params: {
-          threadId,
-          turnId,
-          item: { type: 'agentMessage', phase: 'final_answer', text: '成员 ' + member.name },
-        },
-      })
-      send({
-        method: 'turn/completed',
-        params: { threadId, turn: { id: turnId, status: 'completed' } },
-      })
+      answer('成员 ' + member.name)
     } finally {
       mcp.stdin.end()
     }
   }
 }
 
-test('one agent conversation signs in and reads members without persisting any channel binding', async (t) => {
+async function fixture(t) {
   const home = mkdtempSync('/tmp/wt-')
   const dir = join(home, 'Library/Application Support/WANDS-Bridge-Codex')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -198,6 +221,7 @@ test('one agent conversation signs in and reads members without persisting any c
   const ended = once(child, 'exit')
   let logs = '',
     port,
+    host,
     starts = 0
   const pushes = [],
     sent = [],
@@ -205,6 +229,7 @@ test('one agent conversation signs in and reads members without persisting any c
   child.on('message', (m) => {
     if (m.started) starts++
     if (m.port) port = m.port
+    if (m.host) host = m.host
     if (m.opened) opened.push(m.opened)
     if (m.sent) sent.push(m.sent)
     if (m.bark) pushes.push(m.bark)
@@ -223,11 +248,8 @@ test('one agent conversation signs in and reads members without persisting any c
     }
     assert.fail('Bridge timed out: ' + logs)
   }
-  await wait(() => port && opened.length && sent.length)
-  const url = new URL(opened[0])
-  assert.equal(url.pathname, '/wands/login')
-  const id = new URLSearchParams(url.hash.slice(1)).get('agent')
-  const headers = { host: url.host }
+  await wait(() => port && host)
+  const headers = { host }
   const call = (path, body) =>
     new Promise((resolve, reject) => {
       const req = request(
@@ -247,18 +269,79 @@ test('one agent conversation signs in and reads members without persisting any c
       req.on('error', reject)
       req.end(body && JSON.stringify(body))
     })
-  assert.match(await call(url.pathname), /wands-login.js/)
+  await call('/')
   Object.assign(headers, {
-    origin: url.origin,
+    origin: 'http://' + host,
     'x-bridge': '1',
     'content-type': 'application/json',
   })
+  return {
+    dir,
+    call,
+    wait,
+    sent,
+    opened,
+    pushes,
+    message: (text) => child.send({ text }),
+    starts: () => starts,
+  }
+}
+
+test('ordinary WeChat fallback, wake-up summary and expansion need no WANDS login', async (t) => {
+  const { call, wait, sent, opened, pushes, message } = await fixture(t)
+  const before = await call('/api/state')
+  assert.equal(before.wands.phase, 'disconnected')
+  assert.equal(before.bark.enabled, false)
+  const saved = await call('/api/bark', {
+    revision: before.bark.revision,
+    address: 'https://fixture.invalid/private-bark',
+    includeBody: false,
+  })
+  assert.equal(saved.ok, true)
+  message('普通问题')
+  await wait(async () => (await call('/api/messages'))[0]?.codex?.bark?.result === 'accepted')
+  assert.match(pushes[0], /唤醒/)
+  assert.doesNotMatch(pushes[0], /模拟微信拒绝/)
+  const [missed] = await call('/api/messages')
+  assert.equal(missed.codex.delivery, 'rejected')
+  assert.deepEqual(missed.codex.bark, { kind: 'reply', result: 'accepted' })
+  message('你好')
+  await wait(async () => (await call('/api/messages'))[0]?.codex?.offer?.delivery === 'accepted')
+  const texts = () => sent.map((m) => m.item_list[0].text_item.text)
+  assert.deepEqual(texts().slice(0, 2), ['模拟微信拒绝', '你好，我在。'])
+  assert.match(texts()[2], /上一条回答摘要/)
+  assert.doesNotMatch(texts()[2], /模拟微信拒绝/)
+  message('好')
+  await wait(() => sent.length >= 4)
+  assert.match(texts()[3], /之前的回复[\s\S]*模拟微信拒绝/)
+  assert.equal(pushes.length, 1)
+  assert.deepEqual(opened, [])
+  assert.equal((await call('/api/state')).wands.phase, 'disconnected')
+})
+
+test('one agent conversation signs in and reads members without persisting any channel binding', async (t) => {
+  const { dir, call, wait, sent, opened, pushes, message, starts } = await fixture(t)
+  message('查一下 WANDS 成员')
+  await wait(() => opened.length && sent.length)
+  const url = new URL(opened[0])
+  assert.equal(url.pathname, '/wands/login')
+  const id = new URLSearchParams(url.hash.slice(1)).get('agent')
+  assert.match(await call(url.pathname), /wands-login.js/)
   const before = await call('/api/state')
   assert.equal(before.collaboration, 'inactive')
   assert.equal((await call('/api/messages'))[0].codex.status, 'running')
   const inspect = () => call('/api/wands/authorization', { id })
   assert.equal((await inspect()).scoped, true)
   assert.equal((await inspect()).wechat, undefined)
+  // Editing a Bridge destination in another tab cannot expire this live sign-in.
+  const changed = await call('/api/bark', {
+    revision: before.bark.revision,
+    address: 'https://fixture.invalid/private-bark',
+    includeBody: false,
+  })
+  assert.equal(changed.ok, true)
+  assert.equal((await call('/api/bark', { revision: changed.revision, disable: true })).ok, true)
+  assert.equal((await inspect()).phase, 'waiting')
   const login = () =>
     call('/api/wands/login', {
       revision: before.settingsRevision,
@@ -276,7 +359,7 @@ test('one agent conversation signs in and reads members without persisting any c
     /wechat|ClawBot|demo1234|private-wx/i,
   )
   assert.equal(after.wands.phase, 'online')
-  assert.equal(starts, 1)
+  assert.equal(starts(), 1)
   assert.equal(opened.length, 1)
   assert.match(sent[0].item_list[0].text_item.text, /WANDS/)
   assert.equal((await login()).ok, false)
@@ -286,7 +369,7 @@ test('one agent conversation signs in and reads members without persisting any c
   ])
   assert.equal(after.bark.enabled, false)
   const saved = await call('/api/bark', {
-    revision: after.settingsRevision,
+    revision: after.bark.revision,
     address: 'https://fixture.invalid/private-bark',
     includeBody: false,
   })

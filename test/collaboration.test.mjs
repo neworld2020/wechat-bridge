@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { createRelay } from '../relay/server.mjs'
+import { bridgeBark } from '../lib/bark.mjs'
 import { createCollaboration } from '../lib/collaboration.mjs'
 import { skillRegistry } from '../lib/skill-registry.mjs'
 import { transition } from '../lib/collaboration-flow.mjs'
@@ -78,11 +79,12 @@ async function lab(t, opts = {}) {
   await once(relay, 'listening')
   const url = 'http://127.0.0.1:' + relay.address().port
   const clients = []
+  const bark = bridgeBark(join(dir, 'song'))
   const open = (member, overrides = {}) => {
     const c = createCollaboration({
       dir: join(dir, member),
       now,
-      ...(member === 'song' ? { skills, ...opts } : {}),
+      ...(member === 'song' ? { skills, ...opts, channels: { ...opts.channels, bark } } : {}),
       ...(member === 'lin' ? { continuation } : {}),
       ...overrides,
       config: {
@@ -103,7 +105,7 @@ async function lab(t, opts = {}) {
   })
   const [lin, song, chen] = members.map((m) => open(m.id))
   await sync(song)
-  return { lin, song, chen, open, dir, calls, local, now, advance: (ms) => (clock += ms) }
+  return { lin, song, chen, open, dir, calls, local, now, bark, advance: (ms) => (clock += ms) }
 }
 
 test('a bare client has no capabilities and must reject a local plan before submission', async (t) => {
@@ -417,7 +419,7 @@ test('expiry and server redaction never trigger a local action or recreate expir
 
 test('Bark sends a count only, coalesced across retries and restart', async (t) => {
   const calls = []
-  const { lin, song, open, advance } = await lab(t, {
+  const { lin, song, open, advance, bark } = await lab(t, {
     channels: {
       push: async (_, title, body) => {
         calls.push(body)
@@ -425,7 +427,7 @@ test('Bark sends a count only, coalesced across retries and restart', async (t) 
       },
     },
   })
-  song.notifications.configure({
+  bark.configure({
     origin: 'https://fixture.invalid',
     key: 'example',
     includeBody: false,
@@ -489,7 +491,7 @@ test('collaboration updates use the owner route once and never acknowledge the a
   let hold = true
   const sent = [],
     pushes = []
-  const { lin, song, open, advance } = await lab(t, {
+  const { lin, song, open, advance, bark } = await lab(t, {
     channels: {
       defer: () => hold,
       wechat: () => async (text) => {
@@ -502,7 +504,7 @@ test('collaboration updates use the owner route once and never acknowledge the a
       },
     },
   })
-  song.notifications.configure({
+  bark.configure({
     origin: 'https://fixture.invalid',
     key: 'example',
     includeBody: true,

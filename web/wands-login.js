@@ -2,7 +2,7 @@ import { createApp, h, ref, Teleport } from 'vue'
 import { WandsLogin, WandsForgotPassword } from '@wands/auth/ui'
 import { api } from './api.js'
 
-const settings = location.search === '?settings=bark' ? '/?settings=bark' : '/?settings=wands'
+const settings = '/?settings=wands'
 const agentId = new URLSearchParams(location.hash.slice(1)).get('agent')
 // Opening a second request in the same tab must never reuse the first request's form.
 window.addEventListener('hashchange', () => location.reload())

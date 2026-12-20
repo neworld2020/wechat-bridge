@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ownerNotifications, wechatChannel } from '../lib/notifications.mjs'
+import { bridgeBark } from '../lib/bark.mjs'
 import { hash } from '../lib/relay-client.mjs'
 import { Inbox } from '../lib/store.mjs'
 
@@ -21,13 +22,19 @@ function fixture(t) {
     for (const close of sessions) close()
     rmSync(dir, { recursive: true, force: true })
   })
-  function open({ member = 'lin', url = 'https://relay.invalid', wechat, push } = {}) {
+  function open({
+    member = 'lin',
+    url = 'https://relay.invalid',
+    wechat,
+    push,
+    settings = bridgeBark(dir),
+  } = {}) {
     // Each collaboration worker has its own journal, all share the profile directory.
     const sql = new DatabaseSync(join(dir, hash([url, member]) + '.sqlite'))
     const ctrl = new AbortController()
     const service = ownerNotifications({
       dir,
-      config: { url, member },
+      settings,
       sql,
       signal: ctrl.signal,
       now: () => 1234,
@@ -43,14 +50,14 @@ function fixture(t) {
       sessions.delete(close)
     }
     sessions.add(close)
-    return { service, ctrl, close }
+    return { service, settings, ctrl, close }
   }
   return { dir, open, pushes }
 }
 
 test('no channel reports disabled, stores a bounded private history and never backfills', async (t) => {
   const { open, pushes } = fixture(t)
-  const { service } = open()
+  const { service, settings } = open()
   assert.deepEqual(service.call(status), { wechat: false, bark: false, includeBody: false })
   assert.throws(() => service.call(notice, () => false))
   assert.throws(() => service.call({ ...notice, to: 'someone' }))
@@ -72,7 +79,7 @@ test('no channel reports disabled, stores a bounded private history and never ba
     },
   )
   assert.equal(records.at(-1).text, 'item 1')
-  service.configure(destination)
+  settings.configure(destination)
   assert.deepEqual(service.pending(), [])
   assert.equal(pushes.length, 0)
 })
@@ -80,8 +87,8 @@ test('no channel reports disabled, stores a bounded private history and never ba
 test('a key is reserved before I/O and retains its receipt across restart', async (t) => {
   const { open, pushes } = fixture(t)
   const gate = Promise.withResolvers()
-  const { service, close } = open({ push: () => gate.promise })
-  service.configure(destination)
+  const { service, settings, close } = open({ push: () => gate.promise })
+  settings.configure(destination)
   const sending = service.call(notice)
   assert.deepEqual(await service.call(notice), {
     wechat: 'missing',
@@ -105,41 +112,68 @@ test('a key is reserved before I/O and retains its receipt across restart', asyn
   assert.deepEqual(restarted.pending(), [])
 })
 
-test('Bark profiles follow the relay and member, with no device key in status or history', async (t) => {
+test('the Bridge directory owns one Bark destination while each member retains its private journal', async (t) => {
   const { dir, open, pushes } = fixture(t)
   const lin = open()
-  lin.service.configure(destination)
+  lin.settings.configure(destination)
   await lin.service.call(notice)
   lin.close()
   const profiles = () => readdirSync(dir).filter((name) => name.endsWith('.json'))
-  assert.equal(profiles().length, 1)
-  assert.equal(statSync(join(dir, profiles()[0])).mode & 0o777, 0o600)
+  assert.deepEqual(profiles(), ['bark.json'])
+  assert.equal(statSync(join(dir, 'bark.json')).mode & 0o777, 0o600)
   for (const other of [{ member: 'song' }, { url: 'https://other.invalid' }]) {
     const { service, close } = open(other)
-    assert.equal(service.call(status).bark, false)
+    assert.equal(service.call(status).bark, true)
     assert.deepEqual(service.call(history), [])
-    service.configure({ ...destination, key: 'other_device' })
     assert.equal((await service.call(notice)).duplicate, false)
-    assert.equal(pushes.at(-1).config.key, 'other_device')
-    service.configure(null)
+    assert.deepEqual(pushes.at(-1).config, destination)
     close()
   }
-  const { service } = open()
-  assert.deepEqual(service.bark, destination)
+  const { service, settings } = open()
+  assert.deepEqual(settings.current, destination)
   assert.deepEqual(service.call(status), { wechat: false, bark: true, includeBody: false })
   assert.doesNotMatch(
     JSON.stringify([service.call(status), service.call(history)]),
     /device_abc|push.invalid/,
   )
-  service.configure(null)
+  settings.configure(null)
   assert.deepEqual(profiles(), [])
   assert.deepEqual(service.pending(), [])
+  assert.equal(open({ member: 'song' }).service.call(status).bark, false)
+})
+
+test('a running journal follows Bridge changes without inheriting old per-account credentials', async (t) => {
+  const { dir, open, pushes } = fixture(t)
+  const old = join(dir, 'notifications-' + hash(['https://relay.invalid', 'lin']) + '.json')
+  writeFileSync(old, JSON.stringify(destination), { mode: 0o600 })
+  const settings = bridgeBark(dir)
+  const lin = open({ settings })
+  assert.equal(lin.service.call(status).bark, false)
+  const before = settings.revision
+  settings.configure({ ...destination, key: 'new_device' })
+  assert.notEqual(settings.revision, before)
+  const saved = settings.revision
+  assert.equal(lin.service.call(status).bark, true)
+  await lin.service.call(notice)
+  lin.close()
+  const song = open({ member: 'song', settings })
+  assert.equal(settings.revision, saved)
+  assert.deepEqual(song.service.call(history), [])
+  await song.service.call(notice)
+  assert.deepEqual(
+    pushes.map((row) => row.config.key),
+    ['new_device', 'new_device'],
+  )
+  settings.configure(null)
+  assert.equal(song.service.call(status).bark, false)
+  assert.equal(open().service.call(status).bark, false)
+  assert.ok(readdirSync(dir).includes(old.split('/').at(-1)))
 })
 
 test('an insecure or damaged profile disables Bark without disabling the local journal', async (t) => {
   const { dir, open, pushes } = fixture(t)
   const lin = open()
-  lin.service.configure(destination)
+  lin.settings.configure(destination)
   lin.close()
   const file = join(
     dir,
@@ -160,14 +194,14 @@ test('an insecure or damaged profile disables Bark without disabling the local j
 test('WeChat gets first refusal, and only an unsuccessful send can use Bark', async (t) => {
   const { open, pushes } = fixture(t)
   const sent = []
-  const { service } = open({
+  const { service, settings } = open({
     wechat: (current) => async (text) => {
       sent.push({ current, text })
       if (sent.length === 2) throw Object.assign(Error('expired'), { wx: -14 })
       if (sent.length > 2) throw Error('timeout')
     },
   })
-  service.configure(destination)
+  settings.configure(destination)
   assert.equal(service.call(status).wechat, true)
   assert.deepEqual(await service.call(notice, () => true), {
     wechat: 'accepted',
@@ -184,7 +218,7 @@ test('WeChat gets first refusal, and only an unsuccessful send can use Bark', as
     assert.ok(!pushes.at(-1).body.includes(notice.text))
   }
   assert.equal(service.pending().length, 2)
-  service.configure({ ...destination, includeBody: true })
+  settings.configure({ ...destination, includeBody: true })
   assert.deepEqual(service.pending(), [])
   await service.call({ ...notice, key: 'report-full' })
   assert.equal(pushes.at(-1).body, notice.text)
@@ -199,10 +233,10 @@ test('collaboration alerts use the same priority, expose a count and do not crea
   const { open, pushes } = fixture(t)
   let available = true
   const sent = []
-  const { service } = open({
+  const { service, settings } = open({
     wechat: (current) => available && !current && (async (text) => sent.push(text)),
   })
-  service.configure(destination)
+  settings.configure(destination)
   assert.equal(await service.alert(2), 'accepted')
   assert.match(sent[0], /2 项协作更新/)
   assert.equal(pushes.length, 0)
@@ -218,12 +252,12 @@ test('changing settings or signing out cancels an in-flight push without retryin
   const { open, pushes } = fixture(t)
   for (const member of ['settings', 'logout']) {
     const gate = Promise.withResolvers()
-    const { service, ctrl, close } = open({ member, push: () => gate.promise })
-    service.configure(destination)
+    const { service, settings, ctrl, close } = open({ member, push: () => gate.promise })
+    settings.configure(destination)
     const sending = service.call(notice)
     const { signal } = pushes.at(-1)
     assert.equal(signal.aborted, false)
-    if (member === 'settings') service.configure({ ...destination, key: 'new_device' })
+    if (member === 'settings') settings.configure({ ...destination, key: 'new_device' })
     else ctrl.abort()
     assert.equal(signal.aborted, true)
     gate.resolve('accepted')
@@ -244,8 +278,8 @@ test('changing settings or signing out cancels an in-flight push without retryin
 test('lost consent during a WeChat attempt cannot authorize a later fallback', async (t) => {
   const { open, pushes } = fixture(t)
   const gate = Promise.withResolvers()
-  const { service } = open({ wechat: () => () => gate.promise })
-  service.configure(destination)
+  const { service, settings } = open({ wechat: () => () => gate.promise })
+  settings.configure(destination)
   let authorized = true
   const result = service.call(notice, () => authorized)
   authorized = false

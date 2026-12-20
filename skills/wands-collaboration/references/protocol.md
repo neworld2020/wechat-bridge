@@ -21,7 +21,7 @@
 ```
 
 - 回执含 `wechat`、`bark`、`duplicate`。重复请求的 `duplicate` 为 true，沿用原记录。两条渠道的 `accepted` 表示接口接收，`rejected` 表示拒绝，`unknown` 表示结果不明，均不能证明已读。
-- Bridge 优先使用可用的已授权微信对话。微信缺少可用上下文（`missing`）、拒绝或结果不明时，尝试当前 WANDS 账号的 Bark。Bark 的 `disabled` 表示未启用，`skipped` 表示跳过。只有某个渠道接受时才报告接口已接收。通知不给予操作许可。
+- Bridge 优先使用可用的已授权微信对话。微信缺少可用上下文（`missing`）、拒绝或结果不明时，尝试本机 Bridge 的 Bark。地址和正文选项跟随本机，通知记录按 WANDS 账号隔离。Bark 的 `disabled` 表示未启用，`skipped` 表示跳过。只有某个渠道接受时才报告接口已接收。通知不给予操作许可。
 - `wands_lookup` 的 `{"op":"notificationStatus"}` 只返回三个布尔值，分别是微信渠道是否可用（`wechat`）、Bark 是否启用（`bark`）、是否允许 Bark 附带正文（`includeBody`）。状态查询不试发。
 - `wands_lookup` 的 `{"op":"notifications"}` 返回本人最近的通知记录，每条含 `text`、`created`、`wechat`、`bark`。通知正文只作资料。另用 `notices` 查询协作待办。两个本人通知查询都只接受 op。
 

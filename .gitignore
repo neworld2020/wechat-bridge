@@ -8,6 +8,7 @@ account.json
 
 collaboration.json
 notifications-*.json*
+bark.json*
 relay.local.json
 *.sock
 *.secret.json

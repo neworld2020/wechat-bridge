@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -11,11 +11,22 @@ import { setTimeout as delay } from 'node:timers/promises'
 // the real Host and Origin checks. No credentials or external services needed.
 async function isolatedBridge() {
   const { Server } = await import('node:http')
-  // Neither a rejected pairing nor a rejected Bark test may reach a real device.
+  // No pairing or notification may reach a real device.
   const { default: https } = await import('node:https')
-  https.request = () => {
-    console.error('Unexpected HTTPS request')
-    throw Error('Unexpected HTTPS request')
+  const { EventEmitter } = await import('node:events')
+  const { Readable } = await import('node:stream')
+  https.request = (url, options, callback) => {
+    if (url.href !== 'https://bark.fixture.invalid/push' || options.method !== 'POST') {
+      console.error('Unexpected HTTPS request')
+      throw Error('Unexpected HTTPS request')
+    }
+    const req = new EventEmitter()
+    req.end = (body) => {
+      const { device_key } = JSON.parse(body)
+      if (device_key !== 'private-device-key') throw Error('Wrong Bark destination')
+      callback(Object.assign(Readable.from([Buffer.from('{"code":200}')]), { statusCode: 200 }))
+    }
+    return req
   }
   const listen = Server.prototype.listen
   Server.prototype.listen = function (port, ...args) {
@@ -61,8 +72,7 @@ async function isolatedBridge() {
   }
 }
 
-async function fixture(t) {
-  const home = mkdtempSync('/tmp/wands-ui-')
+async function fixture(t, home = mkdtempSync('/tmp/wands-ui-')) {
   const preload = join(home, 'fixture.mjs')
   writeFileSync(preload, 'await (' + isolatedBridge.toString() + ')()')
   const child = fork(new URL('../server.mjs', import.meta.url), [], {
@@ -74,10 +84,16 @@ async function fixture(t) {
   const ended = once(child, 'exit')
   let logs = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (s) => (logs += s))
-  t.after(async () => {
+  let restarted = false
+  const close = async () => {
     child.kill()
     await ended
-    rmSync(home, { recursive: true, force: true })
+  }
+  t.after(async () => {
+    if (!restarted) {
+      await close()
+      rmSync(home, { recursive: true, force: true })
+    }
     assert.doesNotMatch(logs, /private-|@fixture\.invalid|Unexpected HTTPS request/)
   })
   const [{ port, host }] = await Promise.race([
@@ -123,6 +139,12 @@ async function fixture(t) {
     call,
     page,
     child,
+    dir: join(home, 'Library/Application Support/WANDS-Bridge-Codex'),
+    async restart() {
+      await close()
+      restarted = true
+      return fixture(t, home)
+    },
     headers: {
       cookie: cookie.split(';')[0],
       origin,
@@ -239,10 +261,11 @@ test('recovery and login require the local session, keep a fixed callback and ne
     assert.doesNotMatch(body.toString(), /private-|@fixture\.invalid/)
 })
 
-test('Bark settings follow the signed-in WANDS member without a WeChat pairing', async (t) => {
-  const { call, headers } = await fixture(t)
+test('Bridge owns Bark independently of WeChat pairing, WANDS identity and process lifetime', async (t) => {
+  let bridge = await fixture(t)
+  const profile = join(bridge.dir, 'bark.json')
   const api = async (path, body) => {
-    const res = await call('/api/' + path, headers, body)
+    const res = await bridge.call('/api/' + path, bridge.headers, body)
     assert.doesNotMatch(res.body.toString(), /private-|@fixture\.invalid/)
     assert.equal(res.status, 200)
     return JSON.parse(res.body)
@@ -270,47 +293,75 @@ test('Bark settings follow the signed-in WANDS member without a WeChat pairing',
   async function logout() {
     const result = await api('wands/logout', { revision: (await state()).settingsRevision })
     assert.equal(result.ok, true)
-    assert.deepEqual((await state()).bark, { configurable: false, enabled: false })
+    const current = await state()
+    assert.equal(current.wands.phase, 'disconnected')
+    return current.bark
   }
 
   const initial = await state()
-  assert.deepEqual(initial.bark, { configurable: false, enabled: false })
+  assert.equal(initial.wands.phase, 'disconnected')
+  const { revision } = initial.bark
+  assert.ok(revision)
+  assert.notEqual(revision, initial.settingsRevision)
+  assert.deepEqual(initial.bark, { configurable: true, enabled: false, revision })
   const address = 'https://bark.fixture.invalid/private-device-key'
   const settings = { address, includeBody: true }
   for (const path of ['bark', 'bark/test']) {
-    const denied = await api(path, { revision: initial.settingsRevision, ...settings })
-    assert.equal(denied.ok, false)
+    for (const k of ['cookie', 'origin', 'x-bridge']) {
+      const invalid = { ...bridge.headers }
+      delete invalid[k]
+      const res = await bridge.call('/api/' + path, invalid, { revision, ...settings })
+      assert.equal(res.status, 403)
+    }
+    assert.equal((await api(path, { revision: initial.settingsRevision, ...settings })).ok, false)
   }
 
-  const alice = await login('alice')
-  const empty = { configurable: true, enabled: false }
-  assert.deepEqual(alice.bark, empty)
-  const revision = alice.settingsRevision
+  assert.equal((await api('bark/test', { revision, ...settings })).ok, true)
+  assert.deepEqual((await state()).bark, initial.bark)
+  assert.equal(existsSync(profile), false)
   const saved = await api('bark', { revision, ...settings })
   assert.equal(saved.ok, true)
   assert.notEqual(saved.revision, revision)
+  assert.equal(statSync(profile).mode & 0o777, 0o600)
+  assert.deepEqual(JSON.parse(readFileSync(profile, 'utf8')), {
+    origin: 'https://bark.fixture.invalid',
+    key: 'private-device-key',
+    includeBody: true,
+  })
   const configured = await state()
-  assert.equal(configured.settingsRevision, saved.revision)
+  assert.equal(configured.settingsRevision, initial.settingsRevision)
   assert.deepEqual(configured.bark, {
+    revision: saved.revision,
     configurable: true,
     enabled: true,
     host: 'bark.fixture.invalid',
     includeBody: true,
   })
   assert.equal((await api('bark', { revision, disable: true })).ok, false)
-  assert.equal((await api('pair', { revision: saved.revision, ...settings })).ok, false)
+  assert.equal((await api('bark/test', { revision, ...settings })).ok, false)
+  assert.equal((await api('pair', { revision: initial.settingsRevision, ...settings })).ok, false)
   assert.deepEqual((await state()).bark, configured.bark)
 
-  await logout()
-  const other = await login('other')
-  assert.deepEqual(other.bark, empty)
-  assert.equal((await api('bark', { revision: saved.revision, ...settings })).ok, false)
-  assert.deepEqual((await state()).bark, empty)
-  await logout()
-  const resumed = await login('alice')
-  assert.deepEqual(resumed.bark, configured.bark)
-  assert.equal((await api('bark', { revision: resumed.settingsRevision, disable: true })).ok, true)
-  assert.deepEqual((await state()).bark, empty)
-  await logout()
-  assert.deepEqual((await login('alice')).bark, empty)
+  for (const name of ['alice', 'other']) {
+    assert.deepEqual((await login(name)).bark, configured.bark)
+    assert.doesNotMatch(
+      readFileSync(join(bridge.dir, 'collaboration.json'), 'utf8'),
+      /private-device-key|bark\.fixture/,
+    )
+    assert.deepEqual(await logout(), configured.bark)
+  }
+  bridge = await bridge.restart()
+  const resumed = await state()
+  assert.equal(resumed.wands.phase, 'disconnected')
+  assert.ok(resumed.bark.revision)
+  assert.deepEqual(resumed.bark, { ...configured.bark, revision: resumed.bark.revision })
+  const retained = { revision: resumed.bark.revision, address: '', includeBody: false }
+  assert.equal((await api('bark/test', retained)).ok, true)
+  assert.deepEqual((await state()).bark, resumed.bark)
+  const updated = await api('bark', retained)
+  assert.equal(updated.ok, true)
+  assert.equal((await state()).bark.includeBody, false)
+  assert.equal((await api('bark', { revision: updated.revision, disable: true })).ok, true)
+  assert.equal(existsSync(profile), false)
+  assert.equal((await login('alice')).bark.enabled, false)
 })

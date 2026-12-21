@@ -243,7 +243,7 @@ for await (const line of lines) {
         ? params.protocolVersion
         : versions[0],
       capabilities: { tools: {} },
-      serverInfo: { name: 'yunguo', version: '0.20.0' },
+      serverInfo: { name: 'yunguo', version: '0.20.1' },
     })
   } else if (method === 'ping') ok({})
   else if (!ready) fail(-32002, 'Not initialized')

@@ -12,7 +12,7 @@ description: 连接或登录 YunGuo（云果）。给本人发送即时通知，
 优先使用 MCP。登录用 `yunguo_login`，查询和阅读副本用 `yunguo_lookup`，通知主人用 `yunguo_notify`，发布技能、获取副本、提交及变更协作委托用 `yunguo_collaboration`。参数和各状态见[工具协议](references/protocol.md)。只有桌面 Agent 没有 MCP 时才使用 Node.js 22.14+ 执行技能目录里的 `scripts/client.mjs`，每次在标准输入传一个 JSON 对象。示例采用 Codex 默认安装位置。
 
 ```sh
-node "$HOME/.codex/skills/yunguo-collaboration/scripts/client.mjs" <<'JSON'
+bash "$HOME/.codex/skills/yunguo-collaboration/scripts/client.sh" <<'JSON'
 {"op":"access"}
 JSON
 ```

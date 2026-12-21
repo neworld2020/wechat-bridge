@@ -238,7 +238,14 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.20.0',
+    release: '0.20.1',
+    busy: Boolean(
+      authorization.busy() ||
+        collaboration.busy ||
+        collaboration.service?.busy?.() ||
+        channel?.busy() ||
+        db?.sql.prepare("SELECT 1 FROM replies WHERE delivery='sending' LIMIT 1").get(),
+    ),
     wands: collaboration.view(),
     collaboration: collaboration.service ? 'standalone' : 'inactive',
     phase: state.phase,
@@ -490,7 +497,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('YunGuo（云果） v0.20.0', origin)
+  console.log('YunGuo（云果） v0.20.1', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

@@ -8,7 +8,7 @@ import { agentLogin } from '../lib/agent-login.mjs'
 import { phoneLogin } from '../lib/phone-login.mjs'
 import { createRelay } from '../relay/server.mjs'
 import { wandsSettings } from '../lib/wands-settings.mjs'
-import { wandsRelay } from '../lib/wands-session.mjs'
+import { yunGuoRelay } from '../lib/wands-session.mjs'
 import { Inbox } from '../lib/store.mjs'
 
 const member = {
@@ -34,9 +34,9 @@ async function fixture(t) {
   const path = 'http://127.0.0.1:' + relay.address().port
   const calls = []
   globalThis.fetch = async (url, init) => {
-    assert.ok(url.startsWith(wandsRelay + '/v1/'))
-    calls.push(url.slice(wandsRelay.length))
-    return network(path + url.slice(wandsRelay.length), init)
+    assert.ok(url.startsWith(yunGuoRelay + '/v1/'))
+    calls.push(url.slice(yunGuoRelay.length))
+    return network(path + url.slice(yunGuoRelay.length), init)
   }
   const db = new Inbox('bot', dir)
   const account = { botID: 'bot', userID: 'fixture-wx-owner', token: 'fixture-wx-token' }
@@ -114,7 +114,7 @@ async function fixture(t) {
     for (let i = 0; i < 100 && !messages[index]; i++) await delay(10)
     assert.ok(messages[index])
     const link = new URL(messages[index].split('\n').at(-1))
-    assert.equal(link.origin + link.pathname, wandsRelay + '/mobile/')
+    assert.equal(link.origin + link.pathname, yunGuoRelay + '/mobile/')
     assert.match(link.hash, /^#[\w-]{43}$/)
     assert.doesNotMatch(messages[index], /mock-|wb1_|fixture-|localhost|127\.0\.0\.1/)
     const phone = link.hash.slice(1)
@@ -170,7 +170,7 @@ test('one phone login covers skill lookups across topics, restart and re-pairing
     const { info, send } = await h.page(0)
     assert.equal(info.action, 'login')
     assert.equal(existsSync(h.path), false)
-    await assert.rejects(call('skills'), /wands_login/)
+    await assert.rejects(call('skills'), /yunguo_login/)
     assert.equal(h.messages.length, 1)
     assert.equal((await send('approve')).phase, 'approved')
     assert.equal((await pending).authorized, true)
@@ -208,7 +208,7 @@ test('one phone login covers skill lookups across topics, restart and re-pairing
   assert.equal(existsSync(h.path), false)
   await h.turn(5, async (call) => {
     assert.equal((await call('access')).phase, 'disconnected')
-    await assert.rejects(call('skills'), /wands_login/)
+    await assert.rejects(call('skills'), /yunguo_login/)
   })
 })
 test('phone cancellation or changed pairing never approves or writes a session', async (t) => {

@@ -72,7 +72,7 @@ test('mobile pages use fresh CSP nonces and require no cookies or CDN', () => {
 const stage = fileURLToPath(new URL('../bin/stage-relay.mjs', import.meta.url))
 const pack = (dest) => spawnSync(process.execPath, [stage, dest], { encoding: 'utf8' })
 function temporary(t) {
-  const path = mkdtempSync(join(tmpdir(), 'bridge-stage-'))
+  const path = mkdtempSync(join(tmpdir(), 'yunguo-stage-'))
   t.after(() => rmSync(path, { recursive: true, force: true }))
   return path
 }
@@ -94,6 +94,7 @@ test('a staged relay serves the pinned runtime and all mobile modules without no
   assert.doesNotMatch(body.toString(), /__IMPORT_NONCE__/)
   const sdk = import.meta.resolve('@wands/auth/ui')
   const files = new Map([
+    ['mark.svg', new URL('../web/mark.svg', import.meta.url)],
     ['app.js', new URL('../relay/mobile/app.js', import.meta.url)],
     ['style.css', new URL('../relay/mobile/style.css', import.meta.url)],
     ['sdk/vue.js', new URL(import.meta.resolve('vue/dist/vue.runtime.esm-browser.prod.js'))],
@@ -122,6 +123,7 @@ test('a staged relay serves the pinned runtime and all mobile modules without no
   assert.deepEqual(readdirSync(join(root, 'mobile')).sort(), [
     'app.js',
     'index.html',
+    'mark.svg',
     'sdk',
     'style.css',
   ])
@@ -140,7 +142,7 @@ test('staging rejects a symlink destination and accepts a pre-created empty dire
   assert.equal(ok.status, 0, ok.stderr)
 })
 
-test('the standalone staged WANDS relay exposes only mobile assets before authentication', async (t) => {
+test('the standalone staged YunGuo relay exposes only mobile assets before authentication', async (t) => {
   const release = temporary(t)
   const result = pack(release)
   assert.equal(result.status, 0, result.stderr)
@@ -164,6 +166,8 @@ test('the standalone staged WANDS relay exposes only mobile assets before authen
   assert.equal(page.status, 200)
   assert.equal(page.headers.get('referrer-policy'), 'no-referrer')
   const html = await page.text()
+  assert.ok(html.includes('YunGuo（云果）'))
+  assert.ok(html.includes('href="/api/bridge/mobile/mark.svg"'))
   assert.match(html, /\/api\/bridge\/mobile\/app\.js/)
   for (const path of ['/mobile/app.js', '/mobile/sdk/ui/index.js', '/mobile/sdk/vue.js']) {
     const js = await fetch(local + path)

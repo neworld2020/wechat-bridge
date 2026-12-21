@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ownerNotifications, wechatChannel } from '../lib/notifications.mjs'
-import { bridgeBark } from '../lib/bark.mjs'
+import { localBark } from '../lib/bark.mjs'
 import { hash } from '../lib/relay-client.mjs'
 import { Inbox } from '../lib/store.mjs'
 
@@ -15,7 +15,7 @@ const status = { op: 'notificationStatus' }
 const history = { op: 'notifications' }
 
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'wands-notify-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-notify-'))
   const pushes = []
   const sessions = new Set()
   t.after(() => {
@@ -27,7 +27,7 @@ function fixture(t) {
     url = 'https://relay.invalid',
     wechat,
     push,
-    settings = bridgeBark(dir),
+    settings = localBark(dir),
   } = {}) {
     // Each collaboration worker has its own journal, all share the profile directory.
     const sql = new DatabaseSync(join(dir, hash([url, member]) + '.sqlite'))
@@ -112,7 +112,7 @@ test('a key is reserved before I/O and retains its receipt across restart', asyn
   assert.deepEqual(restarted.pending(), [])
 })
 
-test('the Bridge directory owns one Bark destination while each member retains its private journal', async (t) => {
+test('the YunGuo directory owns one Bark destination while each member retains its private journal', async (t) => {
   const { dir, open, pushes } = fixture(t)
   const lin = open()
   lin.settings.configure(destination)
@@ -142,11 +142,11 @@ test('the Bridge directory owns one Bark destination while each member retains i
   assert.equal(open({ member: 'song' }).service.call(status).bark, false)
 })
 
-test('a running journal follows Bridge changes without inheriting old per-account credentials', async (t) => {
+test('a running journal follows YunGuo changes without inheriting old per-account credentials', async (t) => {
   const { dir, open, pushes } = fixture(t)
   const old = join(dir, 'notifications-' + hash(['https://relay.invalid', 'lin']) + '.json')
   writeFileSync(old, JSON.stringify(destination), { mode: 0o600 })
-  const settings = bridgeBark(dir)
+  const settings = localBark(dir)
   const lin = open({ settings })
   assert.equal(lin.service.call(status).bark, false)
   const before = settings.revision
@@ -290,7 +290,7 @@ test('lost consent during a WeChat attempt cannot authorize a later fallback', a
 })
 
 function receiver(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'wands-channel-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-channel-'))
   const account = { botID: 'bot', userID: 'owner', token: 'session' }
   const ctrl = new AbortController()
   const db = new Inbox(account.botID, dir)

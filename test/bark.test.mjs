@@ -12,7 +12,7 @@ const empty = () => {}
 const config = barkConfig({ address: 'device_key123', includeBody: false })
 const owner = { userID: 'owner', botID: 'test', token: 'token1', baseURL: origin }
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), 'wands-bark-'))
+  const root = mkdtempSync(join(tmpdir(), 'yunguo-bark-'))
   const db = new Inbox('test', root)
   const ctrl = new AbortController()
   const account = { ...owner }
@@ -83,7 +83,7 @@ test('Bark posts a bounded JSON request with no WeChat credentials and checks th
       device_key: config.key,
       title: 'title',
       body: 'message',
-      group: 'WANDS Bridge',
+      group: 'YunGuo',
     })
     return Buffer.from('{"code":200}')
   })

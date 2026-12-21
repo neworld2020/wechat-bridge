@@ -5,9 +5,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { serveLocal } from '../lib/agent-service.mjs'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 
-const scripts = new URL('../skills/wands-collaboration/scripts/', import.meta.url)
+const scripts = new URL('../skills/yunguo-collaboration/scripts/', import.meta.url)
 const rpc = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'
 const call = (id, name, args) => rpc(id, 'tools/call', { name, arguments: args })
 const read = (frame) => JSON.parse(frame.result.content[0].text)
@@ -15,7 +15,7 @@ const signed = { phase: 'authorized', authorized: true, name: '小林' }
 const disconnected = { phase: 'disconnected', authorized: false }
 
 function fixture(t) {
-  const dir = mkdtempSync('/tmp/wands-login-')
+  const dir = mkdtempSync('/tmp/yunguo-login-')
   const servers = []
   t.after(async () => {
     await Promise.all(servers.map((close) => close()))
@@ -30,12 +30,12 @@ function fixture(t) {
       const proc = execFile(
         process.execPath,
         [script, ...args],
-        { env: { HOME: dir, WANDS_BRIDGE_HOME: dir }, timeout: 8000 },
+        { env: { HOME: dir, YUNGUO_HOME: dir }, timeout: 8000 },
         (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }),
       )
       proc.stdin.end(data)
     })
-    assert.doesNotMatch(result.stdout + result.stderr, /private-fixture|wands-login-/)
+    assert.doesNotMatch(result.stdout + result.stderr, /private-fixture|yunguo-login-/)
     assert.equal(result.code, code, result.stderr)
     return result
   }
@@ -70,10 +70,10 @@ test('desktop CLI and MCP can sign in before agent.sock exists and never expose 
   assert.deepEqual(JSON.parse(cli.stdout), signed)
   const [list, status, auth] = await mcp(
     rpc(1, 'tools/list') +
-      call(2, 'wands_lookup', { op: 'access' }) +
-      call(3, 'wands_login', { op: 'login' }),
+      call(2, 'yunguo_lookup', { op: 'access' }) +
+      call(3, 'yunguo_login', { op: 'login' }),
   )
-  const login = list.result.tools.find((tool) => tool.name === 'wands_login')
+  const login = list.result.tools.find((tool) => tool.name === 'yunguo_login')
   assert.deepEqual(Object.keys(login.inputSchema.properties), ['op'])
   assert.equal(login.inputSchema.additionalProperties, false)
   assert(!login.annotations?.readOnlyHint)
@@ -96,13 +96,13 @@ test('MCP rejects credentials and channel overrides before dispatch', async (t) 
   await listen('agent.sock', sent)
   await run('client.mjs', '{"op":"login","password":"private-fixture"}', [], 1)
   const rejected = await mcp(
-    call(1, 'wands_login', { op: 'login', token: 'private-fixture' }) +
-      call(2, 'wands_login', { op: 'access', wechat: false }) +
-      call(3, 'wands_login', { op: 'members' }) +
-      call(4, 'wands_lookup', { op: 'access', query: 'private-fixture' }) +
-      call(5, 'wands_lookup', { op: 'login' }) +
-      call(6, 'wands_collaboration', { op: 'request', turn: 'private-fixture' }) +
-      call(7, 'wands_collaboration', { op: 'login' }),
+    call(1, 'yunguo_login', { op: 'login', token: 'private-fixture' }) +
+      call(2, 'yunguo_login', { op: 'access', wechat: false }) +
+      call(3, 'yunguo_login', { op: 'members' }) +
+      call(4, 'yunguo_lookup', { op: 'access', query: 'private-fixture' }) +
+      call(5, 'yunguo_lookup', { op: 'login' }) +
+      call(6, 'yunguo_collaboration', { op: 'request', turn: 'private-fixture' }) +
+      call(7, 'yunguo_collaboration', { op: 'login' }),
     ['--wechat', randomUUID()],
   )
   assert.equal(rejected.length, 7)
@@ -125,10 +125,10 @@ test('a WeChat turn stays on the guarded socket through authorization and receip
     }[cmd.op]
   })
   const [access, login, members, result] = await mcp(
-    call(1, 'wands_login', { op: 'access' }) +
-      call(2, 'wands_login', { op: 'login' }) +
-      call(3, 'wands_lookup', { op: 'members' }) +
-      call(4, 'wands_collaboration', { op: 'request' }),
+    call(1, 'yunguo_login', { op: 'access' }) +
+      call(2, 'yunguo_login', { op: 'login' }) +
+      call(3, 'yunguo_lookup', { op: 'members' }) +
+      call(4, 'yunguo_collaboration', { op: 'request' }),
     ['--wechat', turn],
   )
   assert.deepEqual(read(access), disconnected)
@@ -146,7 +146,7 @@ test('invalid launcher arguments or a missing login socket cannot fall back to d
   const { listen, run, mcp } = fixture(t)
   let count = 0
   await listen('agent.sock', () => ++count)
-  const query = call(1, 'wands_lookup', { op: 'members' })
+  const query = call(1, 'yunguo_lookup', { op: 'members' })
   for (const args of [
     ['--wechat'],
     ['--wechat', 'private-fixture'],
@@ -173,15 +173,15 @@ test('WeChat only offers one path to each read and keeps writes out of the login
   })
   const [list, skills, duplicate, write] = await mcp(
     rpc(1, 'tools/list') +
-      call(2, 'wands_lookup', { op: 'skills' }) +
-      call(3, 'wands_collaboration', { op: 'skills' }) +
-      call(4, 'wands_login', { op: 'publish' }),
+      call(2, 'yunguo_lookup', { op: 'skills' }) +
+      call(3, 'yunguo_collaboration', { op: 'skills' }) +
+      call(4, 'yunguo_login', { op: 'publish' }),
     ['--wechat', randomUUID()],
   )
   const ops = (name) =>
     list.result.tools.find((t) => t.name === name).inputSchema.properties.op.enum
-  assert.deepEqual(ops('wands_login'), ['access', 'login'])
-  assert.deepEqual(ops('wands_collaboration'), [
+  assert.deepEqual(ops('yunguo_login'), ['access', 'login'])
+  assert.deepEqual(ops('yunguo_collaboration'), [
     'sync',
     'seen',
     'publish',
@@ -190,7 +190,7 @@ test('WeChat only offers one path to each read and keeps writes out of the login
     'respond',
     'stop',
   ])
-  assert.ok(ops('wands_lookup').includes('skills'))
+  assert.ok(ops('yunguo_lookup').includes('skills'))
   assert.deepEqual(read(skills), { skills: [] })
   assert.equal(duplicate.error.code, -32602)
   assert.equal(write.error.code, -32602)
@@ -207,23 +207,23 @@ test('learning and publishing use the guarded write tool, reading a copy never w
   })
   const id = { owner: 'lin', skill: 'sample', revision: 'a'.repeat(64) }
   const operations = [
-    ['wands_lookup', { op: 'preview', skill: id.skill, local_run_only: true }],
-    ['wands_collaboration', { op: 'publish', skill: id.skill, local_run_only: false }],
-    ['wands_collaboration', { op: 'publish', skill: id.skill, scope: 'off' }],
-    ['wands_collaboration', { op: 'learn', ...id }],
-    ['wands_lookup', { op: 'learned' }],
-    ['wands_lookup', { op: 'learned', owner: id.owner, skill: id.skill }],
-    ['wands_lookup', { op: 'learned', ...id, file: 'scripts/entry.mjs', offset: 12 }],
+    ['yunguo_lookup', { op: 'preview', skill: id.skill, local_run_only: true }],
+    ['yunguo_collaboration', { op: 'publish', skill: id.skill, local_run_only: false }],
+    ['yunguo_collaboration', { op: 'publish', skill: id.skill, scope: 'off' }],
+    ['yunguo_collaboration', { op: 'learn', ...id }],
+    ['yunguo_lookup', { op: 'learned' }],
+    ['yunguo_lookup', { op: 'learned', owner: id.owner, skill: id.skill }],
+    ['yunguo_lookup', { op: 'learned', ...id, file: 'scripts/entry.mjs', offset: 12 }],
   ]
   const [list, ...results] = await mcp(
     rpc(1, 'tools/list') + operations.map(([tool, args], i) => call(i + 2, tool, args)).join(''),
     ['--wechat', turn],
   )
-  for (const name of ['wands_lookup', 'wands_collaboration']) {
+  for (const name of ['yunguo_lookup', 'yunguo_collaboration']) {
     const { properties } = list.result.tools.find((t) => t.name === name).inputSchema
     assert.equal(properties.local_run_only.type, 'boolean')
-    assert.equal(properties.op.enum.includes('learned'), name === 'wands_lookup')
-    assert.equal(properties.op.enum.includes('learn'), name === 'wands_collaboration')
+    assert.equal(properties.op.enum.includes('learned'), name === 'yunguo_lookup')
+    assert.equal(properties.op.enum.includes('learn'), name === 'yunguo_collaboration')
   }
   assert.deepEqual(
     results.map((result) => read(result).op),
@@ -256,13 +256,13 @@ test('a malformed sharing command cannot broaden access or execute a learning re
     { op: 'learned', file: 'SKILL.md' },
   ]
   const blocked = await mcp(
-    call(1, 'wands_lookup', learn) +
-      call(2, 'wands_collaboration', readCopy) +
+    call(1, 'yunguo_lookup', learn) +
+      call(2, 'yunguo_collaboration', readCopy) +
       invalid
         .map((cmd, i) =>
           call(
             i + 3,
-            ['learned', 'preview'].includes(cmd.op) ? 'wands_lookup' : 'wands_collaboration',
+            ['learned', 'preview'].includes(cmd.op) ? 'yunguo_lookup' : 'yunguo_collaboration',
             cmd,
           ),
         )

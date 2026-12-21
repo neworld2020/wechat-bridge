@@ -20,11 +20,11 @@ import { fileURLToPath } from 'node:url'
 import { configAt, startAgentService } from '../lib/agent-service.mjs'
 import { sessionKey } from '../lib/store.mjs'
 import { createRelay } from '../relay/server.mjs'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 
 const project = fileURLToPath(new URL('../', import.meta.url))
-const client = 'skills/wands-collaboration/scripts/client.mjs'
-const mcp = 'skills/wands-collaboration/scripts/mcp.mjs'
+const client = 'skills/yunguo-collaboration/scripts/client.mjs'
+const mcp = 'skills/yunguo-collaboration/scripts/mcp.mjs'
 const account = {
   userID: 'fixture-user',
   botID: 'fixture-bot',
@@ -35,7 +35,7 @@ const account = {
 // Run the packaged scripts with independent synthetic HOME directories. Short
 // paths keep the real macOS Unix socket under sockaddr_un.sun_path's limit.
 async function setup(t) {
-  const tmp = mkdtempSync('/tmp/wands-uds-')
+  const tmp = mkdtempSync('/tmp/yunguo-uds-')
   const members = [
     { id: 'lin', name: '小林', token: 'test-lin-device', groups: ['test'] },
     { id: 'song', name: '小宋', token: 'test-song-device', groups: ['test'] },
@@ -52,8 +52,8 @@ async function setup(t) {
   const url = 'http://127.0.0.1:' + relay.address().port
   function device({ id, token }, custom = false) {
     const home = join(tmp, id)
-    const dir = join(home, custom ? 'instance' : 'Library/Application Support/WANDS-Bridge-Codex')
-    const env = { HOME: home, ...(custom ? { WANDS_BRIDGE_HOME: dir } : {}) }
+    const dir = join(home, custom ? 'instance' : 'Library/Application Support/YunGuo')
+    const env = { HOME: home, ...(custom ? { YUNGUO_HOME: dir } : {}) }
     const config = join(dir, 'collaboration.json')
     const socket = join(dir, 'agent.sock')
     const params = { cwd: project, env }
@@ -148,7 +148,7 @@ test('missing and malformed worker configuration never echoes file contents or s
   for (const result of [missing, broken]) {
     assert.equal(result.stdout, '')
     assert.match(result.stderr, /未启动/)
-    assert.doesNotMatch(result.stderr, /file:\/\/|SyntaxError|TypeError|wands-uds-/)
+    assert.doesNotMatch(result.stderr, /file:\/\/|SyntaxError|TypeError|yunguo-uds-/)
   }
   assert.equal(existsSync(lin.socket), false)
 })
@@ -157,12 +157,12 @@ test('a linked skill reports a missing service and works unchanged when the serv
   const [lin] = await setup(t)
   mkdirSync(lin.dir, { recursive: true, mode: 0o700 })
   const link = join(lin.dir, 'linked-skill')
-  symlinkSync(join(project, 'skills/wands-collaboration'), link)
+  symlinkSync(join(project, 'skills/yunguo-collaboration'), link)
   const script = join(link, 'scripts/client.mjs')
   const missing = await lin.run(script, { op: 'status' }, [], 1)
   assert.equal(missing.stdout, '')
   assert.match(missing.stderr, /尚未接通/)
-  assert.doesNotMatch(missing.stderr, /file:\/\/|agent\.sock|wands-uds-/)
+  assert.doesNotMatch(missing.stderr, /file:\/\/|agent\.sock|yunguo-uds-/)
   await lin.configure()
   await lin.service()
   const response = await lin.run(script, { op: 'status' })
@@ -170,7 +170,7 @@ test('a linked skill reports a missing service and works unchanged when the serv
   const imported = await lin.run(
     '--input-type=module',
     `
-    import { invoke } from './skills/wands-collaboration/scripts/client.mjs'
+    import { invoke } from './skills/yunguo-collaboration/scripts/client.mjs'
     console.log((await invoke({op:'status'})).member)
   `,
     ['-'],
@@ -324,14 +324,14 @@ const initialize = rpc(0, 'initialize', {
   clientInfo: { name: 'test-agent', version: '1' },
 })
 const initialized = rpc(undefined, 'notifications/initialized')
-const tool = (id, args, name = 'wands_collaboration') =>
+const tool = (id, args, name = 'yunguo_collaboration') =>
   rpc(id, 'tools/call', { name, arguments: args })
 
 test('MCP negotiates over open stdio and uses the same local inbox as the CLI', async (t) => {
   const [lin, song] = await setup(t)
   const adapter = spawn(process.execPath, [mcp], {
     cwd: project,
-    env: { HOME: song.dir, WANDS_BRIDGE_HOME: song.dir },
+    env: { HOME: song.dir, YUNGUO_HOME: song.dir },
     timeout: 8000,
   })
   const closed = once(adapter, 'close')
@@ -350,7 +350,7 @@ test('MCP negotiates over open stdio and uses the same local inbox as the CLI', 
     adapter.stdin.write(message)
     const { done, value } = await lines.next()
     assert(!done, errors || 'MCP ended before replying')
-    assert.doesNotMatch(value, /test-(lin|song)-device|fixture-wechat-token|wands-uds-/)
+    assert.doesNotMatch(value, /test-(lin|song)-device|fixture-wechat-token|yunguo-uds-/)
     const response = JSON.parse(value)
     assert.equal(response.jsonrpc, '2.0')
     assert.equal(response.id, id)
@@ -368,7 +368,7 @@ test('MCP negotiates over open stdio and uses the same local inbox as the CLI', 
   assert(info.capabilities.tools)
   assert(info.serverInfo.name)
   const list = await exchange(initialized + rpc('tools', 'tools/list'), 'tools')
-  const registered = list.tools.find((item) => item.name === 'wands_collaboration')
+  const registered = list.tools.find((item) => item.name === 'yunguo_collaboration')
   assert.equal(registered.inputSchema.type, 'object')
   assert(registered.inputSchema.required.includes('op'))
   assert(registered.inputSchema.properties.op.enum.includes('request'))
@@ -415,7 +415,7 @@ test('MCP negotiates over open stdio and uses the same local inbox as the CLI', 
   adapter.stdin.end()
   assert.deepEqual(await closed, [0, null])
   assert.equal((await lines.next()).done, true)
-  assert.doesNotMatch(errors, /test-(lin|song)-device|fixture-wechat-token|wands-uds-/)
+  assert.doesNotMatch(errors, /test-(lin|song)-device|fixture-wechat-token|yunguo-uds-/)
 })
 
 test('MCP handles bad frames, ignores notifications and does not dispatch another tool', async (t) => {
@@ -441,8 +441,8 @@ test('MCP handles bad frames, ignores notifications and does not dispatch anothe
     ...invalidIds.map((id) => tool(id, command)),
     tool('wrong-tool', command, 'other_tool'),
     tool('local-plan', { ...command, continue: {} }),
-    tool('read-only', command, 'wands_lookup'),
-    tool('lookup', { op: 'status' }, 'wands_lookup'),
+    tool('read-only', command, 'yunguo_lookup'),
+    tool('lookup', { op: 'status' }, 'yunguo_lookup'),
     tool('wrong-op', { ...command, op: 'unsupported' }),
     tool('ok', { op: 'status' }),
   ].join('')
@@ -486,7 +486,7 @@ test('MCP distinguishes invoking from learning, an explicitly copied version sur
     const write = ['publish', 'learn'].includes(cmd.op)
     const { stdout } = await device.run(
       mcp,
-      initialize + initialized + tool(1, cmd, write ? 'wands_collaboration' : 'wands_lookup'),
+      initialize + initialized + tool(1, cmd, write ? 'yunguo_collaboration' : 'yunguo_lookup'),
     )
     const { result, error } = JSON.parse(stdout.trim().split('\n').at(-1))
     assert.equal(error, undefined)

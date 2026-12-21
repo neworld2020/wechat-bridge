@@ -5,7 +5,7 @@ export async function api(name, body, onRestart) {
       ? {}
       : {
           method: 'POST',
-          headers: { 'X-Bridge': '1', 'Content-Type': 'application/json' },
+          headers: { 'X-YunGuo': '1', 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         },
   )

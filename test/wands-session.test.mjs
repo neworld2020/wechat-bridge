@@ -12,7 +12,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { loginWands, wandsRelay, wandsSession } from '../lib/wands-session.mjs'
+import { loginWands, yunGuoRelay, wandsSession } from '../lib/wands-session.mjs'
 import { ClientError, relayClient } from '../lib/relay-client.mjs'
 
 const api = 'https://app.wands.hk/api'
@@ -23,7 +23,7 @@ const login = api + '/auth/login',
 const user = { id: '12345678-1234-1234-1234-123456789abc', name: '测试成员' }
 const credentials = { email: 'member@example.invalid', password: 'private-input' }
 const config = {
-  url: wandsRelay,
+  url: yunGuoRelay,
   member: user.id,
   name: user.name,
   wands: { refreshToken: 'private-original' },
@@ -125,7 +125,7 @@ test('no transmission to alternate authorities, through redirects, or on ambiguo
   for (const overrides of [
     { url: 'https://example.invalid' },
     { url: 'http://app.wands.hk/api/bridge' },
-    { url: wandsRelay + '/' },
+    { url: yunGuoRelay + '/' },
     { token: 'private-old' },
     { member: 'x' },
     { wands: {} },

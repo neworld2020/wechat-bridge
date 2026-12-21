@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { serveLocal } from '../lib/agent-service.mjs'
 import { nativeApprovals } from '../lib/approvals.mjs'
 import { Inbox } from '../lib/store.mjs'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 
 const script = fileURLToPath(
-  new URL('../skills/wands-collaboration/scripts/mcp.mjs', import.meta.url),
+  new URL('../skills/yunguo-collaboration/scripts/mcp.mjs', import.meta.url),
 )
 const notify = { op: 'notify', key: 'report-2026_01.1', text: '报告已生成。' }
 const channels = { op: 'notificationStatus' }
@@ -20,7 +20,7 @@ const record = { text: notify.text, created: 1234, wechat: 'unknown', bark: 'acc
 const status = { wechat: false, bark: true, includeBody: false }
 
 function fixture(t) {
-  const dir = mkdtempSync('/tmp/wands-notify-tool-')
+  const dir = mkdtempSync('/tmp/yunguo-notify-tool-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -34,7 +34,7 @@ async function mcp(dir, commands, turn) {
     const child = execFile(
       process.execPath,
       processArgs,
-      { env: { HOME: dir, WANDS_BRIDGE_HOME: dir }, timeout: 8000 },
+      { env: { HOME: dir, YUNGUO_HOME: dir }, timeout: 8000 },
       (err, stdout) => (err ? reject(err) : resolve(stdout)),
     )
     child.stdin.end(payload + '\n')
@@ -44,7 +44,7 @@ async function mcp(dir, commands, turn) {
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
-  assert.equal(init.result.serverInfo.name, 'wands-bridge')
+  assert.equal(init.result.serverInfo.name, 'yunguo')
   assert.equal(results.length, commands.length)
   return { tools: list.result.tools, results }
 }
@@ -63,14 +63,14 @@ test('owner notifications use the selected local socket and expose only public r
     t.after(close)
   }
   const requests = [
-    ['wands_lookup', channels],
-    ['wands_notify', notify],
-    ['wands_lookup', history],
+    ['yunguo_lookup', channels],
+    ['yunguo_notify', notify],
+    ['yunguo_lookup', history],
   ]
   for (const turn of [undefined, randomUUID()]) {
     const { tools, results } = await mcp(dir, requests, turn)
-    const send = tools.find((tool) => tool.name === 'wands_notify')
-    const lookup = tools.find((tool) => tool.name === 'wands_lookup')
+    const send = tools.find((tool) => tool.name === 'yunguo_notify')
+    const lookup = tools.find((tool) => tool.name === 'yunguo_lookup')
     assert.deepEqual(Object.keys(send.inputSchema.properties), ['op', 'key', 'text'])
     assert.deepEqual(send.inputSchema.required, ['op', 'key', 'text'])
     assert.equal(send.inputSchema.additionalProperties, false)
@@ -106,12 +106,12 @@ test('notification tools reject target, channel, wrong operation and malformed f
     { op: 'notify', text: notify.text },
   ]
   const { results } = await mcp(dir, [
-    ...invalid.map((args) => ['wands_notify', args]),
-    ['wands_notify', channels],
-    ['wands_lookup', notify],
-    ['wands_collaboration', notify],
-    ['wands_lookup', { ...channels, query: 'other' }],
-    ['wands_lookup', { ...history, owner: 'other' }],
+    ...invalid.map((args) => ['yunguo_notify', args]),
+    ['yunguo_notify', channels],
+    ['yunguo_lookup', notify],
+    ['yunguo_collaboration', notify],
+    ['yunguo_lookup', { ...channels, query: 'other' }],
+    ['yunguo_lookup', { ...history, owner: 'other' }],
   ])
   assert(results.every((frame) => frame.error.code === -32602))
   for (const cmd of [...invalid, { ...channels, owner: 'other' }, { ...history, query: 'other' }])
@@ -135,8 +135,8 @@ test('retries preserve the original key and invalid channel results never reach 
   assert.deepEqual(await invoke(atLimit, dir), { ...receipt, duplicate: true })
   assert.deepEqual(sent, [atLimit, atLimit])
   const { results } = await mcp(dir, [
-    ['wands_lookup', channels],
-    ['wands_lookup', history],
+    ['yunguo_lookup', channels],
+    ['yunguo_lookup', history],
   ])
   assert(results.every((frame) => frame.result.isError === true))
 })
@@ -176,10 +176,10 @@ test('a native notification approval identifies the owner and shows the body, no
       id: 13,
       method: 'mcpServer/elicitation/request',
       params: {
-        serverName: 'wands_bridge',
+        serverName: 'yunguo',
         mode: 'form',
         requestedSchema: { type: 'object', properties: {} },
-        _meta: { tool_name: 'wands_notify', tool_params: JSON.stringify(notify) },
+        _meta: { tool_name: 'yunguo_notify', tool_params: JSON.stringify(notify) },
       },
     },
     undefined,

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import { createRelay } from '../relay/server.mjs'
-import { bridgeBark } from '../lib/bark.mjs'
+import { localBark } from '../lib/bark.mjs'
 import { createCollaboration } from '../lib/collaboration.mjs'
 import { skillRegistry } from '../lib/skill-registry.mjs'
 import { transition } from '../lib/collaboration-flow.mjs'
@@ -79,7 +79,7 @@ async function lab(t, opts = {}) {
   await once(relay, 'listening')
   const url = 'http://127.0.0.1:' + relay.address().port
   const clients = []
-  const bark = bridgeBark(join(dir, 'song'))
+  const bark = localBark(join(dir, 'song'))
   const open = (member, overrides = {}) => {
     const c = createCollaboration({
       dir: join(dir, member),

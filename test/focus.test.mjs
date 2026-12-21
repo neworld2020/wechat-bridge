@@ -14,7 +14,7 @@ import { conversation } from '../lib/collaboration-dialogue.mjs'
 const noop = () => {}
 const next = () => new Promise((resolve) => setImmediate(resolve))
 function fixture(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'wands-focus-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-focus-'))
   const db = new Inbox('bot', dir)
   const account = { botID: 'bot', userID: 'owner', token: 'mock' }
   db.barkFor = () => options.bark

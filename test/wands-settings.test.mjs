@@ -5,9 +5,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync 
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { wandsSettings } from '../lib/wands-settings.mjs'
-import { loginWands, wandsRelay } from '../lib/wands-session.mjs'
+import { loginWands, yunGuoRelay } from '../lib/wands-session.mjs'
 import { createRelay } from '../relay/server.mjs'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 
 const members = ['Alice', 'Bob'].map((name, i) => ({
   name,
@@ -51,8 +51,8 @@ test('WANDS works without WeChat through login, directory, request, refresh, rep
   const local = 'http://127.0.0.1:' + relay.address().port
   const tokens = new Map()
   globalThis.fetch = async (url, init) => {
-    if (url.startsWith(wandsRelay + '/v1/'))
-      return fetchOriginal(url.replace(wandsRelay, local), init)
+    if (url.startsWith(yunGuoRelay + '/v1/'))
+      return fetchOriginal(url.replace(yunGuoRelay, local), init)
     const isLogin = url === 'https://app.wands.hk/api/auth/login'
     assert.ok(isLogin || url === 'https://app.wands.hk/api/auth/refresh')
     const body = JSON.parse(init.body)
@@ -162,7 +162,7 @@ test('setup cannot replace a custom config or persist a stale login', async (t) 
     start: async () => ({ close: async () => {} }),
     signIn: async () => {
       count++
-      return { url: wandsRelay, member: members[0].id, wands: { refreshToken: 'fixture' } }
+      return { url: yunGuoRelay, member: members[0].id, wands: { refreshToken: 'fixture' } }
     },
   }
   const local = wandsSettings(opts)
@@ -190,7 +190,7 @@ test('failed startup restores the previous settings and does not echo secrets', 
   const dir = root(t)
   const cfg = join(dir, 'collaboration.json')
   const prior = {
-    url: wandsRelay,
+    url: yunGuoRelay,
     member: members[0].id,
     wands: { refreshToken: 'first-fixture' },
     name: 'Alice',

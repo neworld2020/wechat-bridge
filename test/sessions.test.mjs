@@ -8,7 +8,7 @@ import { dispatcher } from '../lib/codex.mjs'
 import { managedChat } from '../lib/sessions.mjs'
 
 function harness(t, overrides = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'bridge-sessions-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-sessions-'))
   const db = new Inbox('fake', dir),
     calls = [],
     tasks = []

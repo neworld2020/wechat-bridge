@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>WANDS Bridge</title>
+    <title>YunGuo（云果）</title>
     <link rel="icon" href="/mark.svg" />
     <link rel="stylesheet" href="/style.css" />
     <script type="module" src="/app.js"></script>
@@ -12,7 +12,7 @@
     <header>
       <div class="wrap nav">
         <div class="brand">
-          <img src="/mark.svg" width="34" alt="" />WANDS Bridge<span>Codex</span>
+          <img src="/mark.svg" width="34" alt="" />YunGuo（云果）<span>Codex</span>
         </div>
         <div id="topStatus" role="status"><i class="dot"></i><span id="state">连接中</span></div>
       </div>
@@ -36,16 +36,13 @@
       </section>
       <aside>
         <section class="account">
-          <svg viewBox="0 0 320 128" class="bridge" aria-hidden="true">
-            <g fill="none" stroke="currentColor" stroke-width="1.2">
-              <path d="M0 90H320M0 100H320M-20 83Q28 83 70 28Q160 118 250 28Q292 83 340 83" />
-              <path
-                d="M66 25v84h8V25z M246 25v84h8V25zM86 44v46m16-33v33m16-25v25m16-20v20m16-17v17m20-17v17m16-20v20m16-25v25m16-33v33m16-46v46M14 77v13m16-21v21m16-34v34m228-34v34m16-21v21m16-13v13"
-              />
-              <path d="M5 112h28m12 4h45m-14 5h32m28-10h24m19 8h34m10-6h61m8 9h19" />
+          <svg viewBox="0 0 320 128" class="clouds" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round">
+              <path d="M-5 89Q24 52 55 87Q72 80 88 99H133" />
+              <path d="M122 87H161Q168 63 193 68C199 23 264 17 277 62Q306 49 325 79" />
+              <path d="M245 30Q248 9 277 9Q272 31 245 30Z" fill="currentColor" />
+              <path d="M201 105H233Q246 81 271 94Q295 61 325 91M39 112H64M148 99H167M254 117H307" />
             </g>
-            <circle cx="70" cy="27" r="4" fill="currentColor" />
-            <circle cx="250" cy="27" r="4" fill="currentColor" />
           </svg>
           <div class="eyebrow">微信连接</div>
           <h2 id="bot">ClawBot</h2>
@@ -57,7 +54,7 @@
           <div class="error" role="alert" id="warning" hidden></div>
           <button id="toggle"><i data-icon="pause"></i><span>暂停接收</span></button>
           <button id="wandsSettings" aria-haspopup="dialog" hidden>
-            <i data-icon="members"></i>WANDS 协作<span id="wandsStatus"></span>
+            <i data-icon="members"></i>WANDS 账号<span id="wandsStatus"></span>
           </button>
           <button id="backupSettings" aria-haspopup="dialog" hidden>
             <i data-icon="bell"></i>本机通知<span id="backupStatus"></span>
@@ -74,14 +71,14 @@
       <button class="close bare" id="wandsClose" aria-label="关闭">
         <i data-icon="close"></i>
       </button>
-      <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
-      <h2 id="wandsTitle">WANDS 协作 <small id="wandsPhase"></small></h2>
+      <div class="brand"><img src="/mark.svg" width="30" alt="" />YunGuo</div>
+      <h2 id="wandsTitle">WANDS 账号 <small id="wandsPhase"></small></h2>
       <p id="wandsIntro"></p>
       <div id="wandsAccount">
         <strong id="wandsName"></strong>
       </div>
       <p id="wandsExitNote" class="note" hidden>
-        退出后，这台 Bridge 的所有会话都会停止使用 WANDS，Bark 设置保留。如需撤销已发布的技能，请先告诉工作 Agent。
+        退出后，本机的所有云果会话都会停止使用 WANDS，Bark 设置保留。如需撤销已发布的技能，请先告诉工作 Agent。
       </p>
       <div id="wandsFeedback" role="status"></div>
       <div class="backupActions">
@@ -94,10 +91,10 @@
       <button class="close bare" id="backupClose" aria-label="关闭">
         <i data-icon="close"></i>
       </button>
-      <div class="brand"><img src="/mark.svg" width="30" alt="" />WANDS Bridge</div>
+      <div class="brand"><img src="/mark.svg" width="30" alt="" />YunGuo</div>
       <h2 id="backupTitle">Bark 备用通知 <small>可选</small></h2>
       <p id="backupIntro">
-        微信不可用、发送失败或未收到回执时，本机 Bridge 会用 Bark 通知你。退出或切换 WANDS
+        微信不可用、发送失败或未收到回执时，本机的云果会用 Bark 通知你。退出或切换 WANDS
         账号、重新配对微信后，仍会沿用此地址和正文选项。
       </p>
       <form id="backupForm" autocomplete="off">
@@ -133,7 +130,7 @@
     </dialog>
     <dialog id="pairing" aria-labelledby="pairTitle" aria-describedby="pairText">
       <button class="close bare" id="close" aria-label="关闭"><i data-icon="close"></i></button>
-      <div class="brand"><img src="/mark.svg" width="32" alt="" />WANDS Bridge</div>
+      <div class="brand"><img src="/mark.svg" width="32" alt="" />YunGuo</div>
       <h2 id="pairTitle">连接微信</h2>
       <p id="pairText" role="status"></p>
       <p id="pairError" role="alert" hidden></p>

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 const root =
-  process.env.WANDS_BRIDGE_HOME || join(homedir(), 'Library/Application Support/WANDS-Bridge-Codex')
+  process.env.YUNGUO_HOME || join(homedir(), 'Library/Application Support/YunGuo')
 
 // The launcher selects the channel once. A WeChat turn never uses the desktop
 // socket, even after sign-in or when its own socket is unavailable.
@@ -117,8 +117,8 @@ function call(command, dir, turn) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Wands-Agent': '1',
-          ...(turn ? { 'X-Wands-Turn': turn } : {}),
+          'X-YunGuo-Agent': '1',
+          ...(turn ? { 'X-YunGuo-Turn': turn } : {}),
         },
         // Allow time for the sign-in window or an on-demand transfer from the publisher.
         signal: AbortSignal.timeout(
@@ -151,8 +151,8 @@ function call(command, dir, turn) {
     )
     req.on('error', (e) => {
       const unavailable = gateway
-        ? '本机尚未接通 WANDS Bridge，请先启动或更新 Bridge。'
-        : '本机尚未接通 WANDS 协作服务，请确认登录和启动状态。'
+        ? '还没有连上本机的云果，请先启动或更新 YunGuo。'
+        : '本机尚未接通 YunGuo 协作服务，请确认登录和启动状态。'
       const unknown = access
         ? '未收到 WANDS 登录结果，请检查当前登录状态。'
         : command?.op === 'learn'

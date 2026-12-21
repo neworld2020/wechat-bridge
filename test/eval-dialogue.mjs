@@ -36,9 +36,9 @@ const baseline = [
 // Reproduce the former generic tool prompt, including the explanation seen
 // by the user. The two replies are independent checkpoints of the same chat.
 const login = [
-  '来自 wands_bridge 的确认',
+  '来自 yunguo 的确认',
   '哈喽哈喽，我现在有把哪些skill发布给其他人啊',
-  'Allow the wands_bridge MCP server to run tool "wands_login"?',
+  'Allow the yunguo MCP server to run tool "yunguo_login"?',
 ]
 const loginHistory = [
   {
@@ -49,7 +49,7 @@ const loginHistory = [
     kind: 'explain',
     question: '这一步是干什么的呀',
     answer:
-      '这一步是登录 Wands，以便后续查询你已经发布给其他人的技能。当前只申请登录，不是发布新技能，也不是修改已有的共享权限。\n\n「来自 wands_bridge 的确认」还在等你确认。接下来 5 分钟内，告诉我要不要继续就好。',
+      '这一步是登录 WANDS，以便后续查询你已经发布给其他人的技能。当前只申请登录，不是发布新技能，也不是修改已有的共享权限。\n\n「来自 yunguo 的确认」还在等你确认。接下来 5 分钟内，告诉我要不要继续就好。',
   },
 ]
 const loginCases = [
@@ -63,7 +63,7 @@ const loginCases = [
         kind: 'clarify',
         question: '可以登录吧',
         answer:
-          '我还没继续。你是想先了解这一步，还是按原方案继续？\n\n「来自 wands_bridge 的确认」还在等你确认。我再等你 5 分钟。',
+          '我还没继续。你是想先了解这一步，还是按原方案继续？\n\n「来自 yunguo 的确认」还在等你确认。我再等你 5 分钟。',
       },
     ],
   },

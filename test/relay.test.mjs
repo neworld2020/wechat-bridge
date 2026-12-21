@@ -34,7 +34,7 @@ const update = (id) => 'requests/' + id + '/updates'
 
 async function fixture(t, options = {}) {
   let clock = 1_800_000_000_000
-  const folder = mkdtempSync(join(tmpdir(), 'wands-relay-'))
+  const folder = mkdtempSync(join(tmpdir(), 'yunguo-relay-'))
   const dbPath = join(folder, 'relay.sqlite')
   let server, base
   async function stop() {

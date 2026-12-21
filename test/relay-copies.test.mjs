@@ -17,7 +17,7 @@ const prefix = { offset: 0, chunk: 'ABCD'.repeat(15000), final: false }
 const single = { offset: 0, chunk: Buffer.from('private-fixture').toString('base64'), final: true }
 
 async function fixture(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'bridge-copy-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-copy-'))
   const dbPath = join(dir, 'relay.sqlite')
   let relay,
     url,

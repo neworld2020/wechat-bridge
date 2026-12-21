@@ -11,7 +11,7 @@ import { catchupWorker } from '../lib/catchup.mjs'
 
 const noop = () => {}
 function fixture(t, options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'wands-wake-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-wake-'))
   const db = new Inbox('bot', dir)
   const account = { botID: 'bot', userID: 'me', token: 'session' }
   const settings = { bark: { includeBody: false } }

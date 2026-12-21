@@ -1,7 +1,7 @@
 {
   "host": "127.0.0.1",
   "port": 17327,
-  "dbPath": "/var/lib/wands-relay/relay.sqlite",
+  "dbPath": "/var/lib/yunguo-relay/relay.sqlite",
   "wandsDirectoryUrl": "http://127.0.0.1:24765/users",
   "wandsVerifyUrl": "http://127.0.0.1:24765/auth/verify",
   "wandsExcludeIds": []

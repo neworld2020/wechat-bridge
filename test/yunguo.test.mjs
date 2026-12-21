@@ -20,7 +20,7 @@ const row = (id, items, from = 'owner') => ({
 })
 const text = [{ type: 1, text_item: { text: '/reset' } }]
 function local(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'wands-test-'))
+  const dir = mkdtempSync(join(tmpdir(), 'yunguo-test-'))
   const db = new Inbox('bot', dir)
   t.after(() => {
     db.sql.close()

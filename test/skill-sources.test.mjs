@@ -40,8 +40,8 @@ test('discovery returns metadata only, skips hidden packages and the collaborati
   install('not-the-id', contents)
   install('nested/inner', doc('nested-skill'))
   install('.system', doc('hidden'))
-  install('wands-collaboration', doc('self'))
-  install('renamed', doc('wands-collaboration'))
+  install('yunguo-collaboration', doc('self'))
+  install('renamed', doc('yunguo-collaboration'))
   install('two', doc('two', '"quoted: description"'))
   assert.deepEqual(list(), [
     { id: 'custom-name', description: 'first line: second line' },

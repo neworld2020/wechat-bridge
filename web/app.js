@@ -259,7 +259,7 @@ function updateAnswer(card, job) {
     status = (latest ? describe(latest) : label[job.approval]) + ' · ' + status
   }
   header.append(
-    el('strong', '', job.status === 'approval' ? 'Bridge' : 'Codex'),
+    el('strong', '', job.status === 'approval' ? '云果' : 'Codex'),
     el('span', '', status),
   )
   const expanded = box.querySelector('details')?.open
@@ -464,7 +464,7 @@ function update() {
   const p = state.phase
   document.body.classList.toggle('setup', !state.bot)
   $('workspace').hidden = !state.bot
-  document.title = (state.bot ? '微信收件箱' : '连接微信') + ' · WANDS Bridge'
+  document.title = (state.bot ? '微信收件箱' : '连接微信') + ' · YunGuo（云果）'
   const label = {
     unpaired: '未配对',
     connecting: '正在同步',
@@ -557,9 +557,9 @@ function updateWands() {
   $('wandsPhase').classList.toggle('enabled', phase === 'online')
   $('wandsIntro').textContent = {
     expired: '登录已失效，请用原来的个人 WANDS 账号重新登录。',
-    connecting: '正在连接 WANDS 中转服务。',
-    online: '你在这台 Bridge 上的所有会话共用此账号，重启后仍可使用。',
-    offline: '暂时无法连接中转服务，Bridge 会自动重试。',
+    connecting: '正在连接云果中转服务。',
+    online: '本机的所有云果会话共用此账号，重启后仍可使用。',
+    offline: '暂时无法连接中转服务，云果会自动重试。',
     custom: '此连接由本机配置文件管理。请在原配置中更改账号。',
   }[phase]
   $('wandsName').textContent = name || 'WANDS 账号'

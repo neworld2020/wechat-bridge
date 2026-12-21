@@ -1,6 +1,6 @@
-# WANDS Relay
+# YunGuo（云果）中转服务
 
-实验室部署一份 Relay，每位受邀成员在自己的设备上运行 Bridge。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。接入后可以直接留言，技能目录默认空白。技能的执行和本地后续动作留在个人设备。允许复制的技能包只在对方申请时按版本中转。
+实验室部署一份 Relay，每位受邀成员在自己的设备上运行 YunGuo。日常收发、追问、授权和撤回都在工作 Agent 的对话里处理。Relay 验证身份，保存委托、答复和投递事件。接入后可以直接留言，技能目录默认空白。技能的执行和本地后续动作留在个人设备。允许复制的技能包只在对方申请时按版本中转。
 
 ## 正式 WANDS 身份认证
 
@@ -9,14 +9,14 @@
 - 同时配置同源的 `wandsDirectoryUrl` 和 `wandsVerifyUrl`，只允许 HTTPS 或本机回环 HTTP。此模式不能混用 `members`、预设设备密钥或固定身份。使用 `wandsExcludeIds` 显式排除共享账号的 UUID。
 - WANDS 访问令牌的验证由 GET `/auth/verify` 决定，结合 GET `/users` 目录校验 UUID、在组状态和角色。目录包含所有有资格的成员，返回给用户的成员字段仅有 ID、姓名和别名。全体成员属于 `wands` 组。角色不授予管理中转的能力。
 - 查询可复用最长 45 秒的成员目录和验证结果，按令牌摘要索引且不超过 JWT 过期时间。没有有效过期信息的令牌逐次验证。写入前重新拉取成员目录，身份服务不可用时停止受理需要重新核验的操作。不得把刷新凭据或密码发给 Relay。
-- 手机授权只在动态目录模式提供。手机在 `/mobile/` 使用 WANDS 登录，Mac 仅收到 Bridge 限定凭据。中转为这类凭据保存摘要、成员、角色和到期时间，最长 30 天，仍要核对目录中的成员状态和角色。
+- 手机授权只在动态目录模式提供。手机在 `/mobile/` 使用 WANDS 登录，Mac 仅收到 YunGuo 限定凭据。中转为这类凭据保存摘要、成员、角色和到期时间，最长 30 天，仍要核对目录中的成员状态和角色。
 - 现有静态名单配置仍可用于独立部署和本地调试。下列设备密钥步骤只适用于静态模式。
 
 ## 在本机启动
 
 从仓库根目录运行，使用 Node.js 22.14 或更高版本。Relay 使用内置 HTTP 和 SQLite，无需另外安装数据库。
 
-1. 在每台设备上分别生成一对随机凭据。只把 `tokenHash` 交给中转管理员。原始 `token` 留给该成员的 Bridge，请勿贴进聊天记录或提交到 Git。
+1. 在每台设备上分别生成一对随机凭据。只把 `tokenHash` 交给中转管理员。原始 `token` 留给该成员的 YunGuo，请勿贴进聊天记录或提交到 Git。
 
    ```sh
    node --input-type=module <<'JS'
@@ -27,7 +27,7 @@
    JS
    ```
 
-2. 在仓库外创建配置文件，例如 `~/.wands-relay/relay.local.json`。把两个占位符分别换成上一步的 64 位小写十六进制摘要。
+2. 在仓库外创建配置文件，例如 `~/.yunguo-relay/relay.local.json`。把两个占位符分别换成上一步的 64 位小写十六进制摘要。
 
    ```json
    {
@@ -44,12 +44,12 @@
 3. 限制配置目录的访问权限并启动进程。相对数据库路径以配置文件所在目录为基准。
 
    ```sh
-   chmod 700 "$HOME/.wands-relay"
-   chmod 600 "$HOME/.wands-relay/relay.local.json"
-   node relay/server.mjs "$HOME/.wands-relay/relay.local.json"
+   chmod 700 "$HOME/.yunguo-relay"
+   chmod 600 "$HOME/.yunguo-relay/relay.local.json"
+   node relay/server.mjs "$HOME/.yunguo-relay/relay.local.json"
    ```
 
-默认只监听 `http://127.0.0.1:17327`。同机调试可直接把这个地址填入 Bridge 的 `url`，`member` 填成员 ID，`token` 填原始设备凭据。跨机器部署时在 Relay 前配置 HTTPS 反向代理，保留 Authorization 和 Idempotency-Key 请求头，关闭敏感头和正文日志。Relay 本身仅提供 HTTP。
+默认只监听 `http://127.0.0.1:17327`。同机调试可直接把这个地址填入 YunGuo 的 `url`，`member` 填成员 ID，`token` 填原始设备凭据。跨机器部署时在 Relay 前配置 HTTPS 反向代理，保留 Authorization 和 Idempotency-Key 请求头，关闭敏感头和正文日志。Relay 本身仅提供 HTTP。
 
 ## 成员和登录
 
@@ -60,7 +60,7 @@
 
 ## HTTP 协议
 
-手机授权使用 `POST /v1/device/{操作}`，以 JSON 传参。`start` 生成独立的手机票据和设备票据，3 分钟有效。手机端使用 `inspect` 查询、`decline` 取消或带 WANDS 访问令牌调用 `approve`。Mac 用设备票据 `poll` 领取结果，接通后调用 `finish` 确认。首次登录或重新登录签发设备凭据，所有本人会话复用这台 Bridge 的登录。重新登录时须核对同一身份。中转仅为旧版 Bridge 保留单独的对话确认接口，当前版本不会发起这类请求。待授权记录只在内存中，超时或重启会失效。`revoke` 使用设备凭据本身注销。
+手机授权使用 `POST /v1/device/{操作}`，以 JSON 传参。`start` 生成独立的手机票据和设备票据，3 分钟有效。手机端使用 `inspect` 查询、`decline` 取消或带 WANDS 访问令牌调用 `approve`。Mac 用设备票据 `poll` 领取结果，接通后调用 `finish` 确认。首次登录或重新登录签发设备凭据，所有本人会话复用本机云果的登录。重新登录时须核对同一身份。中转仅为旧版 YunGuo 保留单独的对话确认接口，当前版本不会发起这类请求。待授权记录只在内存中，超时或重启会失效。`revoke` 使用设备凭据本身注销。
 
 下表中的协作请求使用 `Authorization: Bearer <token>`，写入使用 JSON。请求体上限 64 KiB，嵌套最多 16 层，单条文本上限 16384 个 UTF-16 代码单元。成员 ID 与技能 ID 以英文字母或数字开头，可包含 `_.:@-`，最长 128 字符。服务保留成员 ID `relay`。
 

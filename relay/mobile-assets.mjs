@@ -9,6 +9,7 @@ const files = [
   ['index.html', 'text/html'],
   ['app.js', 'text/javascript'],
   ['style.css', 'text/css'],
+  ['mark.svg', 'image/svg+xml'],
   ['sdk/vue.js', 'text/javascript'],
   ['sdk/client.js', 'text/javascript'],
   ['sdk/ui/index.js', 'text/javascript'],
@@ -19,6 +20,7 @@ const files = [
 ]
 
 function source(file) {
+  if (!packaged && file === 'mark.svg') return new URL('../web/mark.svg', import.meta.url)
   if (packaged || !file.startsWith('sdk/')) return new URL(file, root)
   const local =
     file === 'sdk/vue.js'

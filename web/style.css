@@ -345,7 +345,7 @@ aside {
   padding: 25px 24px;
   height: 198px;
 }
-.bridge {
+.clouds {
   position: absolute;
   width: 100%;
   left: 0;
@@ -501,7 +501,7 @@ form {
   .server {
     color: var(--muted);
   }
-  .bridge,
+  .clouds,
   .eyebrow,
   .hint,
   .details > div:not(.error) {

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
-// Only the child Bridge sees these replacements. Preserve the production HTTP
+// Only the child YunGuo process sees these replacements. Preserve the production HTTP
 // Host, cookie and Origin checks while binding an ephemeral loopback port.
 async function isolate() {
   const { Server } = await import('node:http')
@@ -65,7 +65,7 @@ async function isolate() {
   }
   const spawn = child.spawn
   child.spawn = (cmd, args, opts) => {
-    if (cmd !== process.env.WANDS_CODEX_BIN) throw Error('Unexpected command')
+    if (cmd !== process.env.YUNGUO_CODEX_BIN) throw Error('Unexpected command')
     process.send({ started: true })
     return spawn(process.execPath, [cmd, ...args], { ...opts, stdio: ['pipe', 'pipe', 'inherit'] })
   }
@@ -92,7 +92,7 @@ async function isolate() {
 }
 
 // Minimal app-server stand-in. Use the real MCP adapter, exact arguments from
-// the Bridge and one continuous stdio conversation across the login boundary.
+// YunGuo and one continuous stdio conversation across the login boundary.
 async function codex() {
   const { spawn } = await import('node:child_process')
   const { createInterface } = await import('node:readline')
@@ -144,10 +144,10 @@ async function codex() {
     }
     const lookup = text.endsWith('查一下已发布的技能')
     if (!lookup) assert.equal(text, '查一下 WANDS 成员')
-    const config = process.argv.find((arg) => arg.startsWith('mcp_servers.wands_bridge='))
+    const config = process.argv.find((arg) => arg.startsWith('mcp_servers.yunguo='))
     // The real app-server checks this *before* dispatching the MCP call.
     // A generic prompt here would hide the actual login page.
-    assert.match(config, /,tools=\{wands_login=\{approval_mode="approve"\}\}\}$/)
+    assert.match(config, /,tools=\{yunguo_login=\{approval_mode="approve"\}\}\}$/)
     assert.doesNotMatch(config, /default_tools_approval_mode/)
     assert.equal(config.match(/approval_mode/g).length, 1)
     const args = JSON.parse(config.match(/args=(\[.*?\])/)[1])
@@ -164,13 +164,13 @@ async function codex() {
     }
     const call = (op) =>
       rpc('tools/call', {
-        name: op === 'login' ? 'wands_login' : 'wands_lookup',
+        name: op === 'login' ? 'yunguo_login' : 'yunguo_lookup',
         arguments: { op },
       })
     const read = async (op) => JSON.parse((await call(op)).content[0].text)
     try {
       await rpc('initialize')
-      assert.ok((await rpc('tools/list')).tools.some((t) => t.name === 'wands_login'))
+      assert.ok((await rpc('tools/list')).tools.some((t) => t.name === 'yunguo_login'))
       if (lookup) {
         assert.equal((await read('access')).authorized, true)
         assert.deepEqual((await read('skills')).skills, [])
@@ -182,7 +182,7 @@ async function codex() {
       assert.equal((await call('members')).isError, true)
       const notify = () =>
         rpc('tools/call', {
-          name: 'wands_notify',
+          name: 'yunguo_notify',
           arguments: { op: 'notify', key: 'current-turn', text: '正在查询' },
         })
       assert.equal((await notify()).isError, true)
@@ -204,7 +204,7 @@ async function codex() {
 
 async function fixture(t) {
   const home = mkdtempSync('/tmp/wt-')
-  const dir = join(home, 'Library/Application Support/WANDS-Bridge-Codex')
+  const dir = join(home, 'Library/Application Support/YunGuo')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   writeFileSync(
     join(dir, 'account.json'),
@@ -221,7 +221,7 @@ async function fixture(t) {
   writeFileSync(preload, 'await (' + isolate.toString() + ')()')
   writeFileSync(binary, 'await (' + codex.toString() + ')()')
   const child = fork(new URL('../server.mjs', import.meta.url), [], {
-    env: { HOME: home, WANDS_CODEX_BIN: binary },
+    env: { HOME: home, YUNGUO_CODEX_BIN: binary },
     execArgv: ['--import', preload],
     silent: true,
     timeout: 10000,
@@ -254,7 +254,7 @@ async function fixture(t) {
       if (await predicate()) return
       await delay(20)
     }
-    assert.fail('Bridge timed out: ' + logs)
+    assert.fail('YunGuo timed out: ' + logs)
   }
   await wait(() => port && host)
   const headers = { host }
@@ -280,7 +280,7 @@ async function fixture(t) {
   await call('/')
   Object.assign(headers, {
     origin: 'http://' + host,
-    'x-bridge': '1',
+    'x-yunguo': '1',
     'content-type': 'application/json',
   })
   return {
@@ -365,7 +365,7 @@ test('one agent conversation signs in and reads members without persisting any c
   assert.equal(pending.action, 'login')
   assert.equal(pending.scoped, undefined)
   assert.equal(pending.wechat, undefined)
-  // Editing a Bridge destination in another tab cannot expire this live sign-in.
+  // Editing a YunGuo destination in another tab cannot expire this live sign-in.
   const changed = await call('/api/bark', {
     revision: before.bark.revision,
     address: 'https://fixture.invalid/private-bark',

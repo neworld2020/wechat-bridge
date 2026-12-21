@@ -8,7 +8,7 @@ import { createCollaboration } from '../lib/collaboration.mjs'
 
 // Two disposable identities and an empty catalog. Only --model uses Codex,
 // to interpret one private question without forwarding it to the sender.
-const dir = mkdtempSync(join(tmpdir(), 'wands-demo-'))
+const dir = mkdtempSync(join(tmpdir(), 'yunguo-demo-'))
 const members = [
   { id: 'lin', name: '小林', token: 'demo-lin' },
   { id: 'song', name: '小宋', token: 'demo-song' },

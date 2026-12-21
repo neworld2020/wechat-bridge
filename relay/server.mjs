@@ -193,7 +193,7 @@ function run(path) {
     console.error('Relay 启动失败', error.code)
     process.exitCode = 1
   })
-  server.listen(port, host, () => console.log('WANDS Relay', host, server.address().port))
+  server.listen(port, host, () => console.log('YunGuo Relay', host, server.address().port))
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => server.close())
 }
 // systemd starts the entry point via a symlink to the current release.

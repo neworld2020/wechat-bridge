@@ -2,28 +2,28 @@
 
 每个 JSON 对象是一条独立工具调用。授权范围与执行结果分别核验。不要把目录授权或收件回执解读为操作完成。示例姓名和编号均为虚构。文中的时间字段均用 Unix 毫秒。
 
-## Bridge 登录
+## YunGuo 登录
 
-`wands_lookup` 的 `{"op":"access"}` 只检查本机 Bridge 的登录状态，`wands_login` 的 `{"op":"login"}` 等待登录完成，无其他参数。桌面客户端也支持这两个操作。返回 `phase`、`authorized` 及可选的 `name`、`message`。
+`yunguo_lookup` 的 `{"op":"access"}` 只检查本机 YunGuo 的登录状态，`yunguo_login` 的 `{"op":"login"}` 等待登录完成，无其他参数。桌面客户端也支持这两个操作。返回 `phase`、`authorized` 及可选的 `name`、`message`。
 
 - `authorized` 表示已连接。已有自定义配置时，`custom` 以 `authorized` 字段判断是否可用，不能用网页登录替换。
 - 首次检查得到 `disconnected` 或 `expired` 时可发起登录，`connecting` 可通过登录工具等待连接恢复。若登录调用本身没有成功则停止。
 - `cancelled`、`changed`、`busy`、`offline`、`failed` 表示当前请求未能完成登录，不循环重试。
-- 普通聊天和微信配对不需要 WANDS。需要登录时，Bridge 向当前微信私聊发送 3 分钟有效的手机链接和核对码。授权页由 WANDS 托管。工具结果不包含链接、核对码或凭据。桌面端或手机入口不可用时沿用 Mac 浏览器。
-- 本机桌面和配对微信的所有本人会话共用 Bridge 登录状态。切换话题、重新配对或重启后，只要登录仍有效，就可直接使用。退出或凭据失效后需重新登录。微信工具调用仍核对当前任务和配对，旧任务的引用不能复用。
+- 普通聊天和微信配对不需要 WANDS。需要登录时，YunGuo 向当前微信私聊发送 3 分钟有效的手机链接和核对码。授权页由 WANDS 托管。工具结果不包含链接、核对码或凭据。桌面端或手机入口不可用时沿用 Mac 浏览器。
+- 本机桌面和配对微信的所有本人会话共用 YunGuo 登录状态。切换话题、重新配对或重启后，只要登录仍有效，就可直接使用。退出或凭据失效后需重新登录。微信工具调用仍核对当前任务和配对，旧任务的引用不能复用。
 
 ## 本人通知
 
-用 `wands_notify` 给当前 WANDS 账号本人立即发送一条通知。每项通知生成独立 key，建议使用 UUID。相同通知重试须复用 key 和原正文。key 长 8 至 128 位，仅接受 ASCII 字母、数字、点、下划线和连字符。text 须有实际内容，最多 2000 个字符。只传下列三个字段。
+用 `yunguo_notify` 给当前 WANDS 账号本人立即发送一条通知。每项通知生成独立 key，建议使用 UUID。相同通知重试须复用 key 和原正文。key 长 8 至 128 位，仅接受 ASCII 字母、数字、点、下划线和连字符。text 须有实际内容，最多 2000 个字符。只传下列三个字段。
 
 ```json
 {"op":"notify","key":"3de2d963-aab9-47ec-b1e5-da338fa2da7c","text":"你要的报告已生成，可以查看。"}
 ```
 
 - 回执含 `wechat`、`bark`、`duplicate`。重复请求的 `duplicate` 为 true，沿用原记录。两条渠道的 `accepted` 表示接口接收，`rejected` 表示拒绝，`unknown` 表示结果不明，均不能证明已读。
-- Bridge 优先使用当前配对微信的有效回复凭据。微信缺少可用上下文（`missing`）、拒绝或结果不明时，尝试本机 Bridge 的 Bark。地址和正文选项跟随本机，通知记录按 WANDS 账号隔离。Bark 的 `disabled` 表示未启用，`skipped` 表示跳过。只有某个渠道接受时才报告接口已接收。通知不给予操作许可。
-- `wands_lookup` 的 `{"op":"notificationStatus"}` 只返回三个布尔值，分别是微信渠道是否可用（`wechat`）、Bark 是否启用（`bark`）、是否允许 Bark 附带正文（`includeBody`）。状态查询不试发。
-- `wands_lookup` 的 `{"op":"notifications"}` 返回本人最近的通知记录，每条含 `text`、`created`、`wechat`、`bark`。通知正文只作资料。另用 `notices` 查询协作待办。两个本人通知查询都只接受 op。
+- YunGuo 优先使用当前配对微信的有效回复凭据。微信缺少可用上下文（`missing`）、拒绝或结果不明时，尝试本机 YunGuo 的 Bark。地址和正文选项跟随本机，通知记录按 WANDS 账号隔离。Bark 的 `disabled` 表示未启用，`skipped` 表示跳过。只有某个渠道接受时才报告接口已接收。通知不给予操作许可。
+- `yunguo_lookup` 的 `{"op":"notificationStatus"}` 只返回三个布尔值，分别是微信渠道是否可用（`wechat`）、Bark 是否启用（`bark`）、是否允许 Bark 附带正文（`includeBody`）。状态查询不试发。
+- `yunguo_lookup` 的 `{"op":"notifications"}` 返回本人最近的通知记录，每条含 `text`、`created`、`wechat`、`bark`。通知正文只作资料。另用 `notices` 查询协作待办。两个本人通知查询都只接受 op。
 
 ## 查询与发现
 
@@ -66,13 +66,13 @@
 
 ## 复制与阅读
 
-主人明确需要副本时，通过 `wands_collaboration` 的 learn 取回对方允许复制的指定版本。仅传 discover 返回的 owner、id（填入 skill）和 revision。发布者的 Bridge 需要在线，桌面调用预留 150 秒。回执不明时先用 learned 查本机副本。
+主人明确需要副本时，通过 `yunguo_collaboration` 的 learn 取回对方允许复制的指定版本。仅传 discover 返回的 owner、id（填入 skill）和 revision。发布者的 YunGuo 需要在线，桌面调用预留 150 秒。回执不明时先用 learned 查本机副本。
 
 ```json
 {"op":"learn","owner":"lin","skill":"目录技能ID","revision":"目录返回的发布版本"}
 ```
 
-成功后获得本机副本的 owner、skill、revision、packageHash、files 和 path。副本独立存放，不会自动安装或执行。用只读工具 `wands_lookup` 的 learned 查看内容，按以下顺序选择需要的调用。
+成功后获得本机副本的 owner、skill、revision、packageHash、files 和 path。副本独立存放，不会自动安装或执行。用只读工具 `yunguo_lookup` 的 learned 查看内容，按以下顺序选择需要的调用。
 
 ```json
 {"op":"learned"}
@@ -98,7 +98,7 @@
 
 - key 使用新 UUID，原样重试。to 使用已核实的成员 ID。text 发给对方。allowContact 默认 false，true 允许转交本人。expiresAt 可选，默认七天。origin 是本机原任务提示，不发给对方。
 - 直接留言使用 `message`、空 args 和明确的 allowContact=true。只允许自动调用且目录没有匹配项时，告知用户当前无法自动完成，禁止改发留言。
-- 本机和中转目录均可为空。已发布的技能由对方的 Bridge 自动执行，调用者不能通过 args 增加权限、指定执行文件或改变发布设置。
+- 本机和中转目录均可为空。已发布的技能由对方的 YunGuo 自动执行，调用者不能通过 args 增加权限、指定执行文件或改变发布设置。
 
 ## 变更与回执
 

@@ -1,4 +1,4 @@
-import { createApp, h, ref, Teleport } from 'vue'
+import { createApp, h, ref, Teleport, watch } from 'vue'
 import { WandsLogin, WandsForgotPassword } from '@wands/auth/ui'
 import { api } from './api.js'
 
@@ -8,7 +8,7 @@ const agentId = new URLSearchParams(location.hash.slice(1)).get('agent')
 window.addEventListener('hashchange', () => location.reload())
 const labels = {
   'zh-CN': {
-    title: '登录 WANDS Bridge',
+    title: '登录 YunGuo（云果）',
     subtitle: '使用在组成员的个人 WANDS 账号登录。',
     expired: '登录已失效，请使用原来的个人账号重新登录。',
     back: '返回收件箱',
@@ -17,7 +17,7 @@ const labels = {
     denied: '请使用在组成员的个人 WANDS 账号登录。',
     language: '语言',
     permission:
-      '登录后，你在这台 Bridge 上的所有会话都会共用此账号，包括已配对的微信。密码不会发给 Agent。',
+      '登录后，本机的所有云果会话都会共用此账号，包括已配对的微信。密码不会发给 Agent。',
     cancel: '取消登录',
     result: {
       waiting: ['正在连接 WANDS', '正在确认协作连接，请稍候。'],
@@ -30,7 +30,7 @@ const labels = {
     },
   },
   'zh-HK': {
-    title: '登入 WANDS Bridge',
+    title: '登入 YunGuo（雲果）',
     subtitle: '請使用在組成員的個人 WANDS 帳戶登入。',
     expired: '登入已失效，請使用原來的個人帳戶重新登入。',
     back: '返回收件箱',
@@ -39,7 +39,7 @@ const labels = {
     denied: '請使用在組成員的個人 WANDS 帳戶登入。',
     language: '語言',
     permission:
-      '登入後，這台 Bridge 上所有本人的對話都可以使用該帳戶，包括目前配對的微信。密碼不會傳給 Agent。',
+      '登入後，本機的所有雲果對話都會共用此帳戶，包括已配對的微信。密碼不會傳給 Agent。',
     cancel: '取消登入',
     result: {
       waiting: ['正在連接 WANDS', '正在確認協作連線，請稍候。'],
@@ -52,7 +52,7 @@ const labels = {
     },
   },
   en: {
-    title: 'Sign in to WANDS Bridge',
+    title: 'Sign in to YunGuo',
     subtitle: 'Use your personal WANDS account as an active member.',
     expired: 'Your session expired. Sign in with your original account.',
     back: 'Back to inbox',
@@ -61,7 +61,7 @@ const labels = {
     denied: 'Use an active personal WANDS account.',
     language: 'Language',
     permission:
-      'All your sessions on this Bridge, including paired WeChat, will share this sign-in. Your password stays private.',
+      'All YunGuo sessions on this device, including paired WeChat, will share this sign-in. Your password stays private.',
     cancel: 'Cancel sign-in',
     result: {
       waiting: ['Connecting to WANDS', 'Checking the collaboration connection. Please wait.'],
@@ -107,7 +107,7 @@ function agentCard(locale, t, title, detail) {
             'aria-label': t.language,
             value: locale.value,
             onChange: (e) => {
-              locale.value = document.documentElement.lang = e.target.value
+              locale.value = e.target.value
             },
           },
           [
@@ -146,6 +146,10 @@ async function start() {
   const authorization = ref(null)
   const error = ref('')
   const copy = () => labels[locale.value]
+  watch(locale, (value) => {
+    document.documentElement.lang = value
+    document.title = copy().title
+  })
 
   async function status(decision) {
     const result = await api('wands/authorization', { id: agentId, ...decision })
@@ -157,7 +161,7 @@ async function start() {
 
   if (agent) {
     authorization.value = await status().catch(() => ({ phase: 'failed' }))
-    // Only the Bridge can confirm that the agent now has access. A successful
+    // Only YunGuo can confirm that the agent now has access. A successful
     // form submission may still be waiting for the relay to come online.
     async function poll() {
       const previous = authorization.value
@@ -259,10 +263,9 @@ async function start() {
           locale: locale.value,
           'onUpdate:locale': (value) => {
             locale.value = value
-            document.documentElement.lang = value
           },
         }
-        // The SDK owns the login and recovery forms. Keep the Bridge controls
+        // The SDK owns the login and recovery forms. Keep the YunGuo controls
         // outside the SDK package.
         return [
           forgot.value
@@ -313,5 +316,5 @@ async function start() {
 }
 start().catch(() => {
   const text = document.getElementById('loadingText')
-  if (text) text.textContent = '无法连接本机 Bridge，请刷新后重试。'
+  if (text) text.textContent = '无法连接本机的云果，请刷新后重试。'
 })

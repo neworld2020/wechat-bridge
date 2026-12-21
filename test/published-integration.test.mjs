@@ -46,7 +46,7 @@ const ask = (c, s, key, extra = {}) =>
   })
 
 async function fixture(t, action) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'bridge-pub-')))
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'yunguo-pub-')))
   const root = join(dir, 'installed')
   const folder = join(root, skill)
   mkdirSync(folder, { recursive: true })

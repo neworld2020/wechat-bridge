@@ -151,7 +151,7 @@ test('a live turn loses WANDS access on expiry or logout and cannot reuse an old
   })
 })
 
-test('renewing an expired Bridge login resumes the requesting turn exactly once', async (t) => {
+test('renewing an expired YunGuo login resumes the requesting turn exactly once', async (t) => {
   const { login, job, ctrl, change, request, pages, collaboration, context } = setup(t)
   change('expired')
   await login.withTurn(job, ctrl.signal, async () => {

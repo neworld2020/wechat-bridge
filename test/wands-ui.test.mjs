@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 // Preload this fixture only in the child. Use an ephemeral listener but keep
 // the real Host and Origin checks. No credentials or external services needed.
-async function isolatedBridge() {
+async function isolatedYunGuo() {
   const { Server } = await import('node:http')
   // No pairing or notification may reach a real device.
   const { default: https } = await import('node:https')
@@ -72,9 +72,9 @@ async function isolatedBridge() {
   }
 }
 
-async function fixture(t, home = mkdtempSync('/tmp/wands-ui-')) {
+async function fixture(t, home = mkdtempSync('/tmp/yunguo-ui-')) {
   const preload = join(home, 'fixture.mjs')
-  writeFileSync(preload, 'await (' + isolatedBridge.toString() + ')()')
+  writeFileSync(preload, 'await (' + isolatedYunGuo.toString() + ')()')
   const child = fork(new URL('../server.mjs', import.meta.url), [], {
     env: { HOME: home },
     execArgv: ['--import', preload],
@@ -98,7 +98,7 @@ async function fixture(t, home = mkdtempSync('/tmp/wands-ui-')) {
   })
   const [{ port, host }] = await Promise.race([
     once(child, 'message'),
-    ended.then(() => assert.fail('Isolated bridge exited')),
+    ended.then(() => assert.fail('Isolated app exited')),
   ])
   const origin = 'http://' + host
   const call = (path, headers = {}, body) =>
@@ -139,7 +139,7 @@ async function fixture(t, home = mkdtempSync('/tmp/wands-ui-')) {
     call,
     page,
     child,
-    dir: join(home, 'Library/Application Support/WANDS-Bridge-Codex'),
+    dir: join(home, 'Library/Application Support/YunGuo'),
     async restart() {
       await close()
       restarted = true
@@ -148,7 +148,7 @@ async function fixture(t, home = mkdtempSync('/tmp/wands-ui-')) {
     headers: {
       cookie: cookie.split(';')[0],
       origin,
-      'x-bridge': '1',
+      'x-yunguo': '1',
       'content-type': 'application/json',
     },
   }
@@ -161,6 +161,9 @@ test('login serves the packaged Vue UI and its assets under a strict local polic
   assert.match(csp, /frame-ancestors 'none'/)
   assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/)
   const html = page.body.toString()
+  assert.ok(html.includes('<title>登录 YunGuo（云果）</title>'))
+  const inbox = await call('/')
+  assert.ok(inbox.body.toString().includes('<title>YunGuo（云果）</title>'))
   const [, nonce, map] = html.match(/<script type="importmap" nonce="([^"]+)">([\s\S]*?)<\/script>/)
   assert.ok(csp.includes(`'nonce-${nonce}'`))
   assert.notEqual((await call('/wands/login')).headers['content-security-policy'], csp)
@@ -206,7 +209,7 @@ test('recovery and login require the local session, keep a fixed callback and ne
   const revision = (await state()).settingsRevision
   const args = { email: 'alice@fixture.invalid', revision }
   for (const path of ['/api/wands/login', '/api/wands/forgot']) {
-    for (const k of ['cookie', 'origin', 'x-bridge']) {
+    for (const k of ['cookie', 'origin', 'x-yunguo']) {
       const invalid = { ...headers }
       delete invalid[k]
       assert.equal((await call(path, invalid, args)).status, 403)
@@ -261,11 +264,11 @@ test('recovery and login require the local session, keep a fixed callback and ne
     assert.doesNotMatch(body.toString(), /private-|@fixture\.invalid/)
 })
 
-test('Bridge owns Bark independently of WeChat pairing, WANDS identity and process lifetime', async (t) => {
-  let bridge = await fixture(t)
-  const profile = join(bridge.dir, 'bark.json')
+test('YunGuo owns Bark independently of WeChat pairing, WANDS identity and process lifetime', async (t) => {
+  let app = await fixture(t)
+  const profile = join(app.dir, 'bark.json')
   const api = async (path, body) => {
-    const res = await bridge.call('/api/' + path, bridge.headers, body)
+    const res = await app.call('/api/' + path, app.headers, body)
     assert.doesNotMatch(res.body.toString(), /private-|@fixture\.invalid/)
     assert.equal(res.status, 200)
     return JSON.parse(res.body)
@@ -307,10 +310,10 @@ test('Bridge owns Bark independently of WeChat pairing, WANDS identity and proce
   const address = 'https://bark.fixture.invalid/private-device-key'
   const settings = { address, includeBody: true }
   for (const path of ['bark', 'bark/test']) {
-    for (const k of ['cookie', 'origin', 'x-bridge']) {
-      const invalid = { ...bridge.headers }
+    for (const k of ['cookie', 'origin', 'x-yunguo']) {
+      const invalid = { ...app.headers }
       delete invalid[k]
-      const res = await bridge.call('/api/' + path, invalid, { revision, ...settings })
+      const res = await app.call('/api/' + path, invalid, { revision, ...settings })
       assert.equal(res.status, 403)
     }
     assert.equal((await api(path, { revision: initial.settingsRevision, ...settings })).ok, false)
@@ -345,12 +348,12 @@ test('Bridge owns Bark independently of WeChat pairing, WANDS identity and proce
   for (const name of ['alice', 'other']) {
     assert.deepEqual((await login(name)).bark, configured.bark)
     assert.doesNotMatch(
-      readFileSync(join(bridge.dir, 'collaboration.json'), 'utf8'),
+      readFileSync(join(app.dir, 'collaboration.json'), 'utf8'),
       /private-device-key|bark\.fixture/,
     )
     assert.deepEqual(await logout(), configured.bark)
   }
-  bridge = await bridge.restart()
+  app = await app.restart()
   const resumed = await state()
   assert.equal(resumed.wands.phase, 'disconnected')
   assert.ok(resumed.bark.revision)

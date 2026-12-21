@@ -5,8 +5,8 @@ import { createWandsAuthClient } from './sdk/client.js'
 const auth = createWandsAuthClient({ baseUrl: '/api' })
 const receipts = {
   loading: ['正在核对授权请求', '请稍候。'],
-  approved: ['已提交授权', '正在等 Mac 上的 Bridge 接收授权，请稍候。'],
-  claimed: ['Mac 已接收授权', '正在确认 Bridge 已连接 WANDS…'],
+  approved: ['已提交授权', '正在等待 Mac 上的云果接收授权，请稍候。'],
+  claimed: ['Mac 已接收授权', '正在确认云果已连接 WANDS…'],
   completed: ['授权成功', '请回微信查看原请求的处理进度，无需再次发送。'],
   cancelled: ['已取消授权', '可以关闭此页。需要时再回微信发起授权。'],
   failed: ['未能完成授权', '请回微信查看进度，必要时再发起授权。'],
@@ -206,15 +206,15 @@ export function start(phone) {
         ]),
         h('div', { class: 'scope' }, [
           h('p', [
-            h('b', login ? 'Mac 上的 Bridge ' : '当前微信对话'),
+            h('b', login ? 'Mac 上的云果' : '当前微信对话'),
             '可用你的身份查看和发起委托、管理技能共享。',
             login && '协作登录凭据将保存在该 Mac 上，最长 30 天。',
           ]),
           h(
             'p',
             login
-              ? '你在这台 Bridge 上的所有会话都会共用此账号，包括已配对的微信。重启后登录仍然有效。'
-              : '仅授权当前对话，不延长 Mac 上的登录。重启 Bridge 或退出登录后授权失效。不会绑定微信。',
+              ? '云果在这台 Mac 上的所有会话都会共用此账号，包括已配对的微信。重启后登录仍然有效。'
+              : '仅授权当前对话，不延长 Mac 上的登录。重启云果或退出登录后授权失效。不会绑定微信。',
           ),
         ]),
         h(
@@ -237,7 +237,7 @@ export function start(phone) {
           })
         : h(WandsLogin, {
             showLanguageSwitcher: false,
-            title: login ? '登录 WANDS Bridge' : '验证 WANDS 身份',
+            title: login ? '登录 YunGuo（云果）' : '验证 WANDS 身份',
             subtitle: login
               ? '请用个人 WANDS 账号登录，下一步核对发起请求的 Mac。'
               : '请使用 Mac 已登录的账号，下一步仅授权当前微信对话。',

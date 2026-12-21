@@ -7,7 +7,7 @@ import { relayClient, validate, ClientError } from '../lib/relay-client.mjs'
 process.umask(0o077)
 try {
   validate(process.argv.length === 2, '配置程序只接受标准输入，请移除额外的命令行参数。')
-  const dir = process.env.WANDS_BRIDGE_HOME || root
+  const dir = process.env.YUNGUO_HOME || root
   const config = parseCollaborationConfig(readFileSync(0, 'utf8'))
   const api = relayClient(config, new AbortController().signal)
   const me = await api('me')
@@ -17,7 +17,7 @@ try {
   const tmp = file + '.' + randomUUID()
   writeFileSync(tmp, JSON.stringify(config), { mode: 0o600, flag: 'wx' })
   renameSync(tmp, file)
-  console.log('已核实成员并保存本机配置。重启 Bridge 后生效。')
+  console.log('已核实成员并保存本机配置。重启 YunGuo 后生效。')
 } catch (e) {
   console.error(e instanceof ClientError ? e.message : '未能保存，请检查配置格式、目录和中转连接。')
   process.exitCode = 1

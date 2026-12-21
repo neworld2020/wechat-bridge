@@ -736,11 +736,11 @@ test('a native WANDS approval shows concrete recipient, fields and contact scope
     id: 55,
     method: 'mcpServer/elicitation/request',
     params: {
-      serverName: 'wands_bridge',
+      serverName: 'yunguo',
       message: 'Allow tool?',
       mode: 'form',
       requestedSchema: { type: 'object', properties: {} },
-      _meta: { tool_name: 'wands_collaboration', tool_params: JSON.stringify(cmd) },
+      _meta: { tool_name: 'yunguo_collaboration', tool_params: JSON.stringify(cmd) },
     },
   })
   assert.match(previews[0].answer, /发起协作委托/)
@@ -767,11 +767,11 @@ test('a publication approval explains continuing permission and concrete local e
     id: 56,
     method: 'mcpServer/elicitation/request',
     params: {
-      serverName: 'wands_bridge',
+      serverName: 'yunguo',
       message: 'Allow tool?',
       mode: 'form',
       requestedSchema: { type: 'object', properties: {} },
-      _meta: { tool_name: 'wands_collaboration', tool_params: JSON.stringify(cmd) },
+      _meta: { tool_name: 'yunguo_collaboration', tool_params: JSON.stringify(cmd) },
     },
   })
   const { answer } = previews[0]
@@ -810,11 +810,11 @@ test('publication shows irreversible copying first and a change in scope cannot 
     id: 57,
     method: 'mcpServer/elicitation/request',
     params: {
-      serverName: 'wands_bridge',
+      serverName: 'yunguo',
       mode: 'form',
       requestedSchema: { type: 'object', properties: {} },
       _meta: {
-        tool_name: 'wands_collaboration',
+        tool_name: 'yunguo_collaboration',
         tool_params: {
           op: 'publish',
           skill: 'sample',
@@ -840,11 +840,11 @@ test('copying a published package is described as an isolated download, not a ca
     id: 58,
     method: 'mcpServer/elicitation/request',
     params: {
-      serverName: 'wands_bridge',
+      serverName: 'yunguo',
       mode: 'form',
       requestedSchema: { type: 'object', properties: {} },
       _meta: {
-        tool_name: 'wands_collaboration',
+        tool_name: 'yunguo_collaboration',
         tool_params: { op: 'learn', skill: 'sample', owner: 'lin', revision: 'a'.repeat(64) },
       },
     },

@@ -1,5 +1,5 @@
 // Opt in to two actual Codex runs. No existing skills, identities or credentials
-// are loaded by the two Bridge instances. The only writable target beyond the
+// are loaded by the two YunGuo instances. The only writable target beyond the
 // per-call workspace is an empty test directory, removed on exit.
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
@@ -9,7 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { createRelay } from '../relay/server.mjs'
 import { startAgentService } from '../lib/agent-service.mjs'
-import { invoke } from '../skills/wands-collaboration/scripts/client.mjs'
+import { invoke } from '../skills/yunguo-collaboration/scripts/client.mjs'
 
 const dir = realpathSync(mkdtempSync('/tmp/wb-demo-'))
 const output = join(dir, 'output'),

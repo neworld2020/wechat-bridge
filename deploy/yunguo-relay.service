@@ -1,15 +1,15 @@
 [Unit]
-Description=WANDS Bridge private collaboration relay
+Description=YunGuo private collaboration relay
 Wants=network-online.target
 After=network-online.target docker.service
 
 [Service]
 Type=simple
 DynamicUser=yes
-StateDirectory=wands-relay
+StateDirectory=yunguo-relay
 StateDirectoryMode=0700
-WorkingDirectory=/opt/wands-relay/current
-ExecStart=/usr/bin/node /opt/wands-relay/current/relay/server.mjs /etc/wands-relay/config.json
+WorkingDirectory=/opt/yunguo-relay/current
+ExecStart=/usr/bin/node /opt/yunguo-relay/current/relay/server.mjs /etc/yunguo-relay/config.json
 Environment=NODE_ENV=production
 UMask=0077
 Restart=on-failure

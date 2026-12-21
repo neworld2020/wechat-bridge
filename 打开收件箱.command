@@ -3,8 +3,8 @@ set -eu
 cd "$(dirname "$0")"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 url=http://127.0.0.1:17326/
-label=hk.wands.bridge.codex.web
-check() { curl -fsS --max-time 2 --noproxy '*' "$url" 2>/dev/null | grep -q 'WANDS Bridge'; }
+label=hk.yunguo.web
+check() { curl -fsS --max-time 2 --noproxy '*' "$url" 2>/dev/null | grep -q 'YunGuo'; }
 if ! check; then
     if ! command -v node >/dev/null; then echo '请先安装 Node.js 22.14 或更高版本';exit 1;fi
     if ! launchctl list "$label" >/dev/null 2>&1; then

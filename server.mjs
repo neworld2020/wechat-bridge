@@ -5,7 +5,7 @@ import { agentLogin } from './lib/agent-login.mjs'
 import { wandsSettings } from './lib/wands-settings.mjs'
 import { ClientError } from './lib/relay-client.mjs'
 import { createFocus } from './lib/focus.mjs'
-import { bridgeBark, barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
+import { localBark, barkConfig, barkView, pushBark, fallbackWorker } from './lib/bark.mjs'
 import { wechatChannel } from './lib/notifications.mjs'
 import { catchupWorker } from './lib/catchup.mjs'
 import { nativeApprovals } from './lib/approvals.mjs'
@@ -25,7 +25,7 @@ const www = fileURLToPath(new URL('web/', import.meta.url))
 const host = '127.0.0.1',
   port = 17326,
   origin = 'http://' + host + ':' + port
-const session = 'wandsSession=' + randomBytes(32).toString('hex')
+const session = 'yunGuoSession=' + randomBytes(32).toString('hex')
 const clients = new Set()
 let account,
   db,
@@ -41,7 +41,7 @@ const changed = () => {
   version++
   for (const c of clients) c.write('data: ' + version + '\n\n')
 }
-const bark = bridgeBark(root)
+const bark = localBark(root)
 // This listener continues to receive work even when WeChat is stopped.
 const collaboration = wandsSettings({
   dir: root,
@@ -355,7 +355,7 @@ async function route(req, res) {
   }
   const m = /^\/media\/(\d+)\/(\d+)\/(view|raw|wav)$/.exec(path)
   if (get && m) return media(res, req, m)
-  if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-bridge'] !== '1')
+  if (req.method !== 'POST' || req.headers.origin !== origin || req.headers['x-yunguo'] !== '1')
     return res.writeHead(403).end()
   const chunks = []
   let size = 0
@@ -385,7 +385,7 @@ async function route(req, res) {
         return json({ ok: false, error: '请填写有效的 WANDS 邮箱。' })
       try {
         // WANDS already handles recovery on its registered HTTPS page. Never
-        // accept a caller-supplied return URL or pass recovery tokens to Bridge.
+        // accept a caller-supplied return URL or pass recovery tokens to YunGuo.
         await auth.forgotPassword(email, 'https://finance.wands.hk/reset-password')
         return json({ ok: true })
       } catch {
@@ -435,8 +435,8 @@ async function route(req, res) {
       try {
         const result = await pushBark(
           config,
-          'WANDS · 测试通知',
-          '这台 Mac 上的 Bridge 已连接 Bark。',
+          '云果 · 测试通知',
+          '这台 Mac 上的云果已连接 Bark。',
           bark.signal,
         )
         if (result !== 'accepted')
@@ -490,7 +490,7 @@ server.listen(port, host, () => {
     db = new Inbox(account.botID)
     start()
   }
-  console.log('WANDS Bridge v0.19.0', origin)
+  console.log('YunGuo（云果） v0.19.0', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

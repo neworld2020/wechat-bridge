@@ -28,7 +28,7 @@ test('a relay launched via the release symlink accepts authenticated requests', 
     once(proc.stdout, 'data').then(([s]) => String(s)),
     ended.then(() => ''),
   ])
-  const match = /WANDS Relay 127\.0\.0\.1 (\d+)/.exec(log)
+  const match = /YunGuo Relay 127\.0\.0\.1 (\d+)/.exec(log)
   assert.ok(match)
   const res = await fetch('http://127.0.0.1:' + match[1] + '/v1/me', {
     headers: { Authorization: 'Bearer fixture' },

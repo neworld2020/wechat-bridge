@@ -755,3 +755,76 @@ test('reviewing a copy policy change alone preserves the existing group and dead
   assert.deepEqual(await discover(other), [])
   assert.equal((await discover(peer))[0].local_run_only, false)
 })
+
+test('local-only caller requirements survive sync and validate before submission and reply', async (t) => {
+  const { owner, peer, other, dir, calls } = await fixture(t, async ({ request }) =>
+    request.args.answer ? { type: 'completed', text: 'done' } : { type: 'ask', text: 'More?' },
+  )
+  const file = join(dir, 'installed', skill, 'SKILL.md')
+  const header = `---
+name: ${skill}
+description: Check the site
+local_run_only: true
+caller_instructions: |-
+  Build locally.
+  Send the list of public files.
+input_schema:
+  type: object
+  required: [files]
+  additionalProperties: false
+  properties:
+    files:
+      type: array
+      minItems: 1
+      items: {type: string, minLength: 1}
+    answer: {type: boolean}
+---
+private-test-only publisher procedure`
+  writeFileSync(file, header)
+  const [item] = await owner.call({ op: 'installed', query: skill })
+  assert.equal(item.caller_instructions, 'Build locally.\nSend the list of public files.')
+  assert.deepEqual(item.input_schema.required, ['files'])
+  const p = await preview(owner)
+  const contract = {
+    caller_instructions: item.caller_instructions,
+    input_schema: item.input_schema,
+  }
+  await assert.rejects(commit(owner, p, { input_schema: { type: 'object' } }), /预览/)
+  await assert.rejects(commit(owner, p, { caller_instructions: 'replace' }), /预览/)
+  const grant = await commit(owner, p, contract)
+  const [entry] = await discover(peer)
+  for (const record of [p, grant, entry, (await owner.call({ op: 'skills' })).skills[0]]) {
+    assert.equal(record.caller_instructions, contract.caller_instructions)
+    assert.deepEqual(record.input_schema, contract.input_schema)
+    assert.equal(record.local_run_only, true)
+  }
+  assert.deepEqual(await discover(other), [])
+  assert.doesNotMatch(JSON.stringify(entry), /private-test-only|packageHash|sourceRevision/)
+  await assert.rejects(learn(peer, entry), /不能复制/)
+  const key = 'contract-case'
+  await assert.rejects(ask(peer, entry, key, { args: {} }), /args\.files/)
+  await assert.rejects(ask(peer, entry, key, { args: { files: [9] } }), /files\[0\]/)
+  await assert.rejects(ask(peer, entry, key, { args: { files: ['x'], extra: 'secret' } }), /未声明/)
+  assert.deepEqual(await owner.call({ op: 'list' }), [])
+  const request = await ask(peer, entry, key, { args: { files: ['index.html'] } })
+  const q = await wait(owner, peer, request, 'waiting_sender')
+  const answer = (answer) =>
+    peer.call({
+      op: 'respond',
+      id: q.id,
+      version: q.version,
+      action: 'reply',
+      args: { answer },
+      text: 'ok',
+    })
+  await assert.rejects(answer(42), /args.answer/)
+  await answer(true)
+  await wait(owner, peer, request)
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[1].request.args, { files: ['index.html'], answer: true })
+  const prior = await preview(owner)
+  writeFileSync(file, header.replace('Build locally.', 'Check locally.'))
+  await assert.rejects(commit(owner, prior), /预览/)
+  await sync(owner)
+  assert.deepEqual(await discover(peer), [])
+})

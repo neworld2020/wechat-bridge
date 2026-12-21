@@ -1,3 +1,4 @@
+import { argumentError } from './skill-contract.mjs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, chmodSync } from 'node:fs'
@@ -255,6 +256,13 @@ export class RelayStore {
         const current = JSON.parse(row.body)
         check(current.expiresAt > this.now(), 'closed', 409)
         request = update(current, actor, body, this.access(current))
+      }
+      // Check the merged args before saving. Never reveal a private or superseded
+      // schema through a validation error, or invalidate a replayed receipt.
+      if ((route.to || body.action === 'reply') && request.autoEligible) {
+        const { skill, visible } = this.publication(request)
+        if (visible && skill.revision === request.revision)
+          check(!argumentError(skill.input_schema, request.args), 'invalid_skill_args', 422)
       }
       this.save(request, now)
       this.db.prepare('INSERT INTO mutations VALUES(?,?,?,?)').run(actor, key, digest, request.id)

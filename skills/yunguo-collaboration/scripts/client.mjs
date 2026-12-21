@@ -44,6 +44,17 @@ export function validNotificationArgs(command) {
 // snapshot cannot supply another destination or opt it into execution.
 export function validSharingArgs(command) {
   const { op, owner, skill, revision, local_run_only, file, offset } = command
+  if (command.caller_instructions !== undefined || command.input_schema !== undefined) {
+    if (!['preview', 'publish'].includes(op) || command.scope === 'off') return false
+    if (
+      command.caller_instructions !== undefined &&
+      typeof command.caller_instructions !== 'string'
+    )
+      return false
+    const schema = command.input_schema
+    if (schema !== undefined && (!schema || typeof schema !== 'object' || Array.isArray(schema)))
+      return false
+  }
   if (op === 'publish' && command.scope !== 'off' && typeof local_run_only !== 'boolean')
     return false
   if (

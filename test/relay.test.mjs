@@ -555,3 +555,39 @@ test('a running call expires to an uncertain outcome without being reclaimed', a
   assert.match(expired.history.at(-1).text, /未知/)
   assert.equal((await h.post('song', update(r.id), claim, 200, 'lost-key')).claimed, false)
 })
+
+test('Relay enforces the visible input schema atomically, including merged reply args', async (t) => {
+  const h = await fixture(t)
+  const entry = {
+    id: sample.skill,
+    description: 'test',
+    scope: 'group:alpha',
+    revision: 'd'.repeat(64),
+    caller_instructions: 'Prepare a value',
+    input_schema: {
+      type: 'object',
+      required: ['value'],
+      additionalProperties: false,
+      properties: { value: { type: 'string' }, count: { type: 'integer', minimum: 1 } },
+    },
+  }
+  await h.publish('song', [entry])
+  await h.publish('song', [{ ...entry, input_schema: { type: 'object', $ref: 'external' } }], 400)
+  await h.publish('song', [{ ...entry, caller_instructions: [] }], 400)
+  assert.deepEqual((await h.get('lin', 'capabilities')).skills, [{ ...entry, owner: 'song' }])
+  const invalid = { ...sample, args: {}, revision: entry.revision }
+  assert.equal((await h.post('lin', inbox, invalid, 422)).error, 'invalid_skill_args')
+  await h.post('lin', inbox, { ...sample, args: {} }, 422)
+  assert.deepEqual((await h.get('song', 'requests')).requests, [])
+  // No disclosure of an invisible skill's requirements.
+  const hidden = await h.post('chen', inbox, invalid, 201)
+  assert.equal(hidden.revision, null)
+  const req = await h.create('valid-contract', { ...sample, revision: entry.revision })
+  const path = update(req.id)
+  await h.post('song', path, { version: 1, action: 'ask', text: 'count?' })
+  const reply = { version: 2, action: 'reply', args: { count: 0 } }
+  await h.post('lin', path, reply, 422)
+  const result = await h.post('lin', path, { ...reply, args: { count: 1 } })
+  assert.deepEqual(result.args, { ...sample.args, count: 1 })
+  assert.equal(result.version, 3)
+})

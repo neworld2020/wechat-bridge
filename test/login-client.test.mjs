@@ -207,7 +207,16 @@ test('learning and publishing use the guarded write tool, reading a copy never w
   })
   const id = { owner: 'lin', skill: 'sample', revision: 'a'.repeat(64) }
   const operations = [
-    ['yunguo_lookup', { op: 'preview', skill: id.skill, local_run_only: true }],
+    [
+      'yunguo_lookup',
+      {
+        op: 'preview',
+        skill: id.skill,
+        local_run_only: true,
+        caller_instructions: 'Prepare inputs',
+        input_schema: { type: 'object' },
+      },
+    ],
     ['yunguo_collaboration', { op: 'publish', skill: id.skill, local_run_only: false }],
     ['yunguo_collaboration', { op: 'publish', skill: id.skill, scope: 'off' }],
     ['yunguo_collaboration', { op: 'learn', ...id }],
@@ -222,6 +231,8 @@ test('learning and publishing use the guarded write tool, reading a copy never w
   for (const name of ['yunguo_lookup', 'yunguo_collaboration']) {
     const { properties } = list.result.tools.find((t) => t.name === name).inputSchema
     assert.equal(properties.local_run_only.type, 'boolean')
+    assert.equal(properties.caller_instructions.type, 'string')
+    assert.equal(properties.input_schema.type, 'object')
     assert.equal(properties.op.enum.includes('learned'), name === 'yunguo_lookup')
     assert.equal(properties.op.enum.includes('learn'), name === 'yunguo_collaboration')
   }
@@ -243,6 +254,9 @@ test('a malformed sharing command cannot broaden access or execute a learning re
   const learn = { op: 'learn', owner: 'lin', skill: 'sample', revision: 'a'.repeat(64) }
   const readCopy = { ...learn, op: 'learned' }
   const invalid = [
+    { op: 'request', skill: learn.skill, input_schema: {} },
+    { op: 'preview', skill: learn.skill, caller_instructions: ['x'] },
+    { op: 'preview', skill: learn.skill, input_schema: [] },
     { op: 'publish', skill: learn.skill },
     { op: 'publish', skill: learn.skill, local_run_only: 'false' },
     { op: 'preview', skill: learn.skill, local_run_only: 0 },

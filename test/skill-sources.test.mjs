@@ -208,3 +208,28 @@ test('publication descriptions reject private details and allow ordinary install
     ClientError,
   )
 })
+
+test('invalid or sensitive public caller fields fail before preview without revealing contents', (t) => {
+  const { install, load, list } = fixture(t)
+  const invalid = [
+    'caller_instructions: Read /Users/private-name/files',
+    'caller_instructions: [invalid]',
+    'caller_instructions: ' + 'a'.repeat(4001),
+    'input_schema: {type: object, description: "/home/private-name/files"}',
+    'input_schema: {type: string}',
+    'input_schema: {type: object, required: [not_declared]}',
+    'input_schema: {type: object, properties: {constructor: {type: string}}}',
+    'input_schema: {type: object, properties: {x: {type: string, pattern: unsupported}}}',
+    'input_schema: {type: object, properties: {x: {type: number, minimum: .inf}}}',
+    'input_schema: {type: object, properties: {x: {type: string, enum: ["Bearer abcdefghijklmnop"]}}}',
+    'private: &ref private-name\ninput_schema: {type: object, description: *ref}',
+  ]
+  invalid.forEach((line, i) => install('invalid' + i, doc('invalid' + i, 'Test\n' + line)))
+  const catalog = list()
+  assert.equal(catalog.length, invalid.length)
+  for (const item of catalog) {
+    assert.ok(item.problem, item.id)
+    assert.throws(() => load(item.id), ClientError)
+  }
+  assert.doesNotMatch(JSON.stringify(catalog), /private-name|abcdefghijklmnop/)
+})

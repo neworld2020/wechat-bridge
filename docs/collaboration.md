@@ -81,6 +81,8 @@ stateDiagram-v2
 
 ### 技能接入与权限
 
+发起方从 `discover` 读用途、调用前准备和参数定义。比如提交静态网站检查前，先在自己的项目中确认入口和资源引用，再按 `input_schema` 传相对文件名和脱敏结果。发起方 YunGuo 校验指定版本的参数，Relay 在事务内复核，接收方按本机技能定义再次检查。准备说明不等于执行授权，也无法证明对方实际完成了检查。详见[字段与示例](../skills/yunguo-collaboration/references/protocol.md#调用前准备)。
+
 **一次发布包含解答和执行，复制权限单独说明。** 双方在工作 Agent 中操作。初始没有任何发布，协作工具自身不会被发布。无需为每个 SKILL 编写接口。具体参数见[工具协议](../skills/yunguo-collaboration/references/protocol.md)。
 
 | 用户想做什么 | Agent 与 YunGuo 的行为 |

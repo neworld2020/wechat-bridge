@@ -68,7 +68,7 @@
 | --- | --- |
 | `GET /v1/me` | 返回本人的 `{id,name,groups}` |
 | `GET /v1/members` | 返回 `{members:[{id,name,aliases}]}` |
-| `PUT /v1/capabilities` | 以 `{skills:[{id,description,scope,revision?,until?,local_run_only?,packageHash?}]}` 完整替换本人目录，空数组撤销全部 |
+| `PUT /v1/capabilities` | 以 `{skills:[{id,description,caller_instructions?,input_schema?,scope,revision?,until?,local_run_only?,packageHash?}]}` 完整替换本人目录，空数组撤销全部 |
 | `GET /v1/capabilities` | 返回对当前调用者可见的 `{skills:[{id,description,scope,revision?,until?,local_run_only?,packageHash?,owner}]}` |
 | `GET /v1/audience?scope=group%3Ateam` | 预览共享对象，返回 `{members:[成员ID,...]}`，排除本人。可查自己的组、all 或 off，不改变发布范围 |
 | `POST /v1/inboxes/:id/requests` | 向另一位成员提交 `{skill,text,args?,allowContact?,expiresAt?,revision?}`，返回 201 和委托当前状态 |
@@ -83,6 +83,7 @@
 
 普通留言使用 `skill: "message"` 和 `allowContact: true`。保留名 `message` 不可发布。留言由接收人决定如何回复。技能在发布者设备执行。允许复制的包只在有请求时临时中转，不进入委托或事件记录。
 
+- [调用前准备和参数结构](../skills/yunguo-collaboration/references/protocol.md#调用前准备)属于同一受众、同一版本的公开目录信息，与技能包复制权限独立。目录字段不合规时拒绝整次替换并保留旧目录。对匹配且可见的技能，在创建委托和合并 reply 参数后校验 args，失败返回 HTTP 422 和 `invalid_skill_args`，不写委托或事件。不可见或版本不匹配的请求不透露参数约束。
 - `scope` 为 `all` 时覆盖全部受邀成员，`group:team` 要求双方都属于 team 组。`off` 不写入目录。`until` 为 Unix 毫秒，省略或填 null 表示不限制时间。到期后目录立即隐藏该项，领取和结果交付也会失败，即使执行设备尚未同步。
 - `revision` 是发布者提供的 64 位十六进制发布版本。发布者应在重新发布、技能或授权条件变化时生成新值，撤回后重新开放也要更换。重复同步同一份目录时保留原值。不带 revision 的目录项仅兼容既有的只读处理器。
 - 发送者可在提交时携带发现的 `revision`。省略时，Relay 在提交事务里绑定当前可用的发布版本。无权、未发布、已过期或预期版本不匹配的请求不能自动执行，之后扩大权限也不会让这些请求自动生效。显式指定版本但未能绑定时返回 `revision: null`。无法证明创建时有权的旧记录同样只允许人工处理。

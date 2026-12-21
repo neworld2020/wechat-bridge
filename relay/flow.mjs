@@ -1,3 +1,5 @@
+import { contractError } from './skill-contract.mjs'
+
 // A participant addresses a specific revision. Only the relay can expire it.
 const receiver = {
   ask: 'waiting_sender',
@@ -65,6 +67,8 @@ export function checkSkills({ groups }, body) {
     checkFields(item, [
       'id',
       'description',
+      'caller_instructions',
+      'input_schema',
       'scope',
       'revision',
       'until',
@@ -90,6 +94,8 @@ export function checkSkills({ groups }, body) {
       item.until == null || (Number.isSafeInteger(item.until) && item.until >= 0),
       'invalid_until',
     )
+    const invalid = contractError(item)
+    check(!invalid, 'invalid_' + invalid)
     seen.add(item.id)
     check(validText(item.description) && !!item.description.trim(), 'invalid_description')
     check(

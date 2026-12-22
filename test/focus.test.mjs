@@ -217,7 +217,7 @@ test('a failed primary answer cannot trigger an offer, a lost offer cannot count
 })
 
 test('a changed request, stale timestamp, ambiguous batch, quote or message during offer cannot target it', async (t) => {
-  for (const scenario of ['version', 'stale', 'extra', 'quote', 'racing', 'pairing', 'idle']) {
+  for (const scenario of ['version', 'stale', 'extra', 'quote', 'racing', 'pairing']) {
     const h = fixture(t, {
       send: async (text) => {
         if (scenario === 'racing' && text.startsWith('来自')) h.push('同意')
@@ -228,7 +228,6 @@ test('a changed request, stale timestamp, ambiguous batch, quote or message duri
       h.account.token = 'another-token'
       h.start()
     }
-    if (scenario === 'idle') h.advance(300000)
     if (scenario === 'version') h.state.pending = ['阿林 v2']
     if (scenario === 'extra') h.state.pending.push('阿文 v1')
     if (scenario !== 'racing')
@@ -243,6 +242,18 @@ test('a changed request, stale timestamp, ambiguous batch, quote or message duri
     assert.equal(h.actions.at(-1).prompted, false, scenario)
     if (scenario === 'quote') assert.equal(h.actions.at(-1).fresh, false)
   }
+})
+
+test('an unchanged collaboration prompt and its interpretation have no approval deadline', async (t) => {
+  const h = fixture(t, {
+    handle: async (job) => {
+      if (job.text === '同意') h.advance(86400000)
+    },
+  })
+  await h.send('日常问题')
+  h.advance(86400000)
+  await h.send('同意')
+  assert.deepEqual(h.actions.at(-1), { text: '同意', fresh: true, prompted: true })
 })
 
 test('a newer message during semantic interpretation invalidates both getters before any action', async (t) => {
@@ -279,7 +290,7 @@ test('defer new history behind a collaboration offer, then clarify before expand
   assert.equal(h.actions.length, 3)
 })
 
-test('an ambiguous response and collaboration asides never vote or renew a pending native approval', async (t) => {
+test('an ambiguous response and collaboration asides never vote or close a pending native approval', async (t) => {
   const h = fixture(t)
   const { result } = await h.begin()
   const initial = h.native()

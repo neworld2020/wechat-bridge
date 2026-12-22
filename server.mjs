@@ -59,6 +59,7 @@ function notifications() {
 }
 await collaboration.initialize()
 function stop() {
+  db?.setPaused(true)
   controller?.abort()
   state.phase = 'paused'
   state.error = ''
@@ -66,6 +67,7 @@ function stop() {
 }
 function start() {
   if (!account) return
+  db.setPaused(false)
   controller?.abort()
   controller = new AbortController()
   state = { phase: 'connecting', lastOK: state.lastOK || null }
@@ -238,7 +240,7 @@ const closeLogin = await serveLocal(root, 'login.sock', authorization.call)
 function status() {
   return {
     version,
-    release: '0.20.1',
+    release: '0.20.2',
     busy: Boolean(
       authorization.busy() ||
         collaboration.busy ||
@@ -465,6 +467,7 @@ async function route(req, res) {
   else if (
     path === '/api/retry' &&
     db &&
+    controller &&
     !controller.signal.aborted &&
     Number.isSafeInteger(args.id) &&
     Number.isSafeInteger(args.n)
@@ -495,9 +498,11 @@ server.listen(port, host, () => {
   }
   if (account) {
     db = new Inbox(account.botID)
-    start()
+    // A launchd restart must never override a deliberate pause.
+    if (db.isPaused()) state.phase = 'paused'
+    else start()
   }
-  console.log('YunGuo（云果） v0.20.1', origin)
+  console.log('YunGuo（云果） v0.20.2', origin)
 })
 setInterval(() => {
   for (const c of clients) c.write(': keepalive\n\n')

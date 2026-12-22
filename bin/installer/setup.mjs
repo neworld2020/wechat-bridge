@@ -254,6 +254,7 @@ export async function setup({
           !!initial.skill &&
           (manual || initial.skill === (previous?.skillHash ?? digest(join(source, skillPath)))),
         loginItem: !!previous && initial.plist === previous.plistHash,
+        autoRestart: !!(owned && job.keepAlive && initial.plist === previous.plistHash),
         current: state?.release === pkg.version,
       }
       if (checks.service && checks.skill && checks.loginItem)
@@ -315,6 +316,8 @@ export async function setup({
         ? env.YUNGUO_NODE_BIN
         : process.execPath
     const hash = sourceHash(source)
+    // Launch policy is outside the runtime tree. Apply template-only upgrades too.
+    const itemFor = (server) => service.item({ node, binary: codex.binary, home, server })
     if (
       previous &&
       previous.hash === hash &&
@@ -325,6 +328,7 @@ export async function setup({
       owned &&
       state?.release === pkg.version &&
       existsSync(previous.server) &&
+      readFileSync(p.plist, 'utf8') === itemFor(previous.server) &&
       service.client(p.skill, p.home)
     ) {
       return outcome('unchanged', state, codex, service, open)
@@ -337,12 +341,7 @@ export async function setup({
     if (sourceHash(source, staged) !== hash) conflict()
     await prepare(staged, env)
     const skillHash = fingerprint(join(staged, skillPath), ['.'], join(staged, skillName))
-    const item = service.item({
-      node,
-      binary: codex.binary,
-      home,
-      server: join(staged, 'server.mjs'),
-    })
+    const item = itemFor(join(staged, 'server.mjs'))
     writeFileSync(join(staged, 'agent.plist'), item, { mode: 0o600 })
     const next = {
       id,

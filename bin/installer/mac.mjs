@@ -18,6 +18,10 @@ export function loginItem({ node, binary, server, home, name = label }) {
     Label: name,
     ProgramArguments: [node, server],
     RunAtLoad: true,
+    // SIGTERM is handled as a clean shutdown. Restart even on exit 0 while
+    // registered. A deliberate stop unloads the job instead of killing Node.
+    KeepAlive: true,
+    ThrottleInterval: 15,
     WorkingDirectory: dirname(server),
     EnvironmentVariables: {
       HOME: home,
@@ -93,6 +97,7 @@ export function macService(plist, name = label, origin = url) {
         .split(/\n\s*/) || []
     return {
       path,
+      keepAlive: /^\s*properties = .*\bkeepalive\b/m.test(text),
       node: args[0],
       server: args[1],
       submitted: path?.startsWith('(submitted by launchctl['),

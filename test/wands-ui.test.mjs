@@ -16,6 +16,12 @@ async function isolatedYunGuo() {
   const { EventEmitter } = await import('node:events')
   const { Readable } = await import('node:stream')
   https.request = (url, options, callback) => {
+    if (url.href === 'https://fixture.weixin.qq.com/ilink/bot/getupdates') {
+      const req = new EventEmitter()
+      req.end = () =>
+        callback(Object.assign(Readable.from([Buffer.from('{}')]), { statusCode: 200 }))
+      return req
+    }
     if (url.href !== 'https://bark.fixture.invalid/push' || options.method !== 'POST') {
       console.error('Unexpected HTTPS request')
       throw Error('Unexpected HTTPS request')
@@ -367,4 +373,38 @@ test('YunGuo owns Bark independently of WeChat pairing, WANDS identity and proce
   assert.equal((await api('bark', { revision: updated.revision, disable: true })).ok, true)
   assert.equal(existsSync(profile), false)
   assert.equal((await login('alice')).bark.enabled, false)
+})
+
+test('an explicit WeChat pause survives a service restart until resumed', async (t) => {
+  let app = await fixture(t)
+  writeFileSync(
+    join(app.dir, 'account.json'),
+    JSON.stringify({
+      botID: 'demo',
+      userID: 'owner',
+      token: 'fixture',
+      baseURL: 'https://fixture.weixin.qq.com',
+    }),
+  )
+  const api = async (path, body) => {
+    const res = await app.call('/api/' + path, app.headers, body)
+    assert.equal(res.status, 200)
+    return JSON.parse(res.body)
+  }
+  async function online() {
+    for (let attempt = 0; attempt < 40; attempt++) {
+      if ((await api('state')).phase === 'online') return
+      await delay(25)
+    }
+    assert.fail('The test receiver did not resume')
+  }
+  app = await app.restart()
+  await online()
+  assert.ok((await api('pause', {})).ok)
+  app = await app.restart()
+  assert.equal((await api('state')).phase, 'paused')
+  assert.ok((await api('resume', {})).ok)
+  await online()
+  app = await app.restart()
+  await online()
 })

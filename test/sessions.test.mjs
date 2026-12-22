@@ -61,8 +61,69 @@ function harness(t, overrides = {}) {
   return { db, connect, calls, tasks, advance: (ms) => (clock += ms) }
 }
 
+test('the first 100 user messages stay together across restart and idle, then routing resumes', async (t) => {
+  const h = harness(t, { ask: () => ({ pick: 0, confidence: 99 }) })
+  const send = h.connect()
+  await send('上周的会议')
+  for (let i = 2; i <= 97; i++) assert.equal((await send('继续')).threadId, 'thread1')
+  h.advance(7 * 3600000)
+  const resume = h.connect()
+  for (const text of ['你好', '换个话题，去游泳', '今天的天气怎么样']) {
+    assert.equal((await resume(text)).threadId, 'thread1')
+  }
+  assert.equal(h.tasks.length, 0)
+  assert.equal((await resume('请写一篇关于深海的文章')).threadId, undefined)
+  assert.equal(h.tasks.length, 1)
+  assert.equal((await resume('回到会议', 'reply100')).threadId, 'thread101')
+  assert.equal((await resume('从头开始，讲一个故事')).threadId, undefined)
+  assert.equal(h.tasks.length, 1)
+})
+
+test('a short conversation survives the history cutoff', async (t) => {
+  const h = harness(t)
+  const send = h.connect()
+  await send('这周开会')
+  h.advance(31 * 24 * 3600000)
+  assert.equal((await send('早上好')).threadId, 'thread1')
+  assert.equal(h.tasks.length, 0)
+})
+
+test('100 completed messages allow routing without forcing a switch', async (t) => {
+  const h = harness(t)
+  const send = h.connect()
+  await send('这周开会')
+  for (let i = 2; i <= 100; i++) await send('继续')
+  assert.equal((await send('继续')).threadId, 'thread1')
+  assert.equal(h.tasks.length, 0)
+  for (let i = 102; i <= 160; i++) assert.equal((await send('继续')).threadId, 'thread1')
+  const compacted = await send('继续')
+  assert.equal(compacted.threadId, undefined)
+  assert.equal(compacted.topic, 1)
+  assert.equal(h.tasks[0].history.length, 160)
+})
+
+test('long replies and token pressure wait for 100 turns, then compaction resets the count', async (t) => {
+  const h = harness(t, {
+    reply(job) {
+      job.usage = { used: 70, window: 100 }
+      return 'x'.repeat(4096)
+    },
+    ask: () => ({ summary: '保存会议记录' }),
+  })
+  const send = h.connect()
+  await send('会议记录')
+  for (let i = 2; i <= 100; i++) assert.equal((await send('继续')).threadId, 'thread1')
+  assert.equal(h.tasks.length, 0)
+  const next = await send('继续')
+  assert.equal(next.threadId, undefined)
+  assert.equal(next.topic, 1)
+  assert.equal(JSON.parse(next.context).summary, '保存会议记录')
+  assert.equal((await send('换个话题，海边散步')).threadId, 'thread101')
+  assert.equal(h.tasks.length, 1)
+})
+
 test('natural followups bypass agent, topic switch and explicit return survive a restart', async (t) => {
-  const h = harness(t, { ask: () => ({ pick: 2, confidence: 99 }) })
+  const h = harness(t, { policy: { minTurns: 1 }, ask: () => ({ pick: 2, confidence: 99 }) })
   const send = h.connect()
   await send('中文摘要怎么写')
   assert.equal((await send('再短一点')).threadId, 'thread1')
@@ -77,7 +138,7 @@ test('natural followups bypass agent, topic switch and explicit return survive a
   assert.ok(!JSON.stringify(h.db.list()).includes('confidence'))
 })
 test('a new owner or explicit clean start cannot select older context', async (t) => {
-  const h = harness(t, { ask: () => ({ pick: 1, confidence: 95 }) })
+  const h = harness(t, { policy: { minTurns: 1 }, ask: () => ({ pick: 1, confidence: 95 }) })
   const alice = h.connect()
   await alice('old private data')
   const bob = h.connect('bob')
@@ -89,7 +150,7 @@ test('a new owner or explicit clean start cannot select older context', async (t
   assert.ok(!JSON.stringify(h.tasks).includes('old private data'))
 })
 test('after a long idle interval return by relevance, ignore invalid or foreign model selections', async (t) => {
-  const h = harness(t, { ask: () => ({ pick: 'evil-id', confidence: 100 }) })
+  const h = harness(t, { policy: { minTurns: 1 }, ask: () => ({ pick: 'evil-id', confidence: 100 }) })
   const send = h.connect()
   await send('小熊的生日是周日')
   h.advance(10 * 3600000)
@@ -100,7 +161,7 @@ test('after a long idle interval return by relevance, ignore invalid or foreign 
 })
 test('compaction is scoped to a single topic and retains the last corrections', async (t) => {
   const h = harness(t, {
-    policy: { turns: 2 },
+    policy: { minTurns: 1, turns: 2 },
     ask: (x) => (x.history ? { summary: '9 人' } : { pick: 2, confidence: 100 }),
   })
   const send = h.connect()
@@ -116,6 +177,7 @@ test('compaction is scoped to a single topic and retains the last corrections', 
 })
 test('context pressure uses last token usage and works even when the summary agent fails', async (t) => {
   const h = harness(t, {
+    policy: { minTurns: 1 },
     reply: (job) => {
       job.usage = { used: 70, window: 100 }
       return 'test'
@@ -130,7 +192,7 @@ test('context pressure uses last token usage and works even when the summary age
 })
 
 test('local fallback during manager downtime avoids repeated calls and recovers automatically', async (t) => {
-  const h = harness(t)
+  const h = harness(t, { policy: { minTurns: 1 } })
   const send = h.connect()
   await send('请教一个数学问题')
   await send('苹果应该怎样种植')
@@ -158,9 +220,10 @@ test('an unavailable conversation recovers from a bounded handoff, then reuses t
   assert.equal(h.db.sql.prepare('select segment from session_turns where id=2').get().segment, 2)
 })
 
-test('approval revisions keep task context, questions and conditions, switches start clean', async (t) => {
-  for (const state of ['revised', 'redirected']) {
+test('approval revisions preserve conditions, redirects drop asides and respect the threshold', async (t) => {
+  for (const [state, minTurns] of [['revised', 100], ['redirected', 100], ['redirected', 1]]) {
     const h = harness(t, {
+      policy: { minTurns },
       ask: () => {
         throw Error('do not reroute')
       },
@@ -194,6 +257,10 @@ test('approval revisions keep task context, questions and conditions, switches s
         assert.doesNotMatch(ctx, /raw_secret/)
         assert.equal(JSON.parse(ctx).conditions.length, 1)
       }
+    } else if (minTurns === 100) {
+      assert.equal(second.threadId, 'thread1')
+      assert.equal(second.context, undefined)
+      assert.doesNotMatch(JSON.stringify(second.recent), /第二份报价|raw_secret|仅保留新条件/)
     } else {
       assert.equal(second.threadId, undefined)
       assert.equal(second.context, undefined)

@@ -49,7 +49,7 @@ const loginHistory = [
     kind: 'explain',
     question: '这一步是干什么的呀',
     answer:
-      '这一步是登录 WANDS，以便后续查询你已经发布给其他人的技能。当前只申请登录，不是发布新技能，也不是修改已有的共享权限。\n\n「来自 yunguo 的确认」还在等你确认。接下来 5 分钟内，告诉我要不要继续就好。',
+      '这一步是登录 WANDS，以便后续查询你已经发布给其他人的技能。当前只申请登录，不是发布新技能，也不是修改已有的共享权限。\n\n「来自 yunguo 的确认」还在等你确认。要继续吗？',
   },
 ]
 const loginCases = [
@@ -63,7 +63,7 @@ const loginCases = [
         kind: 'clarify',
         question: '可以登录吧',
         answer:
-          '我还没继续。你是想先了解这一步，还是按原方案继续？\n\n「来自 yunguo 的确认」还在等你确认。我再等你 5 分钟。',
+          '我还没继续。你是想先了解这一步，还是按原方案继续？\n\n「来自 yunguo 的确认」还在等你确认。',
       },
     ],
   },
@@ -169,7 +169,7 @@ async function run(item) {
     conversation: item.conversation ?? [{ answer: label + '。可以继续吗？' }],
     evidence: { question, ...item.evidence },
   }
-  // An inference timeout also leads to a safe clarification, but must not
+  // An inference failure also leads to a safe clarification, but must not
   // count as a successful semantic classification.
   let failed = false
   const ask = (...args) =>

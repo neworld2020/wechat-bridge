@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from '
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { loginItem, macService } from '../bin/installer/mac.mjs'
 import { paths, setup } from '../bin/installer/setup.mjs'
@@ -56,7 +57,27 @@ try {
   assert.equal(first.action, 'installed')
   assert.equal(first.needsPairing, true)
   assert.equal(first.wechat, 'unpaired')
-  assert.ok((await run('doctor')).ok)
+  const health = await run('doctor')
+  assert.ok(health.ok)
+  assert.equal(health.checks.autoRestart, true)
+  const target = 'gui/' + process.getuid() + '/' + name
+  const launch = (...args) => execFileSync('/bin/launchctl', args, { encoding: 'utf8' })
+  const pid = () => launch('print', target).match(/^\s*pid = (\d+)/m)?.[1]
+  // Both a handled, zero-exit SIGTERM and an abrupt exit must recover.
+  // The unique launchd label can never select the user's real process.
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    const previous = pid()
+    assert.ok(previous)
+    launch('kill', signal, target)
+    for (let attempt = 0; attempt < 110; attempt++) {
+      await delay(250)
+      const next = pid()
+      if (next && next !== previous && (await service.probe())?.release === first.version) break
+    }
+    assert.ok(pid() && pid() !== previous)
+    assert.equal((await run('doctor')).checks.client, true)
+    console.log(signal, 'recovered in isolated launchd service')
+  }
   assert.equal((await run('install')).action, 'unchanged')
   const access = JSON.parse(
     execFileSync('/bin/bash', [join(skill, 'scripts/client.sh')], {
@@ -71,6 +92,7 @@ try {
   assert.equal((await run('upgrade')).action, 'upgraded')
   assert.equal((await run('uninstall')).action, 'uninstalled')
   assert.equal(service.job(), null)
+  assert.equal(await service.probe(), null)
   console.log(
     'Isolated launchd, fresh install, doctor, idempotence, SKILL, upgrade and uninstall passed',
   )

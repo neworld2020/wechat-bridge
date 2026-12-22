@@ -76,7 +76,7 @@ function probe(binary, options) {
       id: 1,
       method: 'initialize',
       params: {
-        clientInfo: { name: 'yunguo', version: '0.20.1' },
+        clientInfo: { name: 'yunguo', version: '0.20.2' },
         capabilities: { experimentalApi: true },
       },
     })

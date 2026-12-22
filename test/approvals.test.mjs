@@ -40,6 +40,7 @@ function fixture(t, options = {}) {
     settled: options.settled,
     noticeMs: options.noticeMs,
     ask: async (prompt, input, schema, ...rest) => {
+      options.onTask?.(schema, ...rest)
       if (schema.route) {
         return {
           route: 'decision',
@@ -202,8 +203,45 @@ for (const [name, text, extra] of [
     }
     assert.deepEqual(await result, { decision: 'cancel' })
   })
-test('expiry, server cancellation, delivery failure and abort invalidate live RPCs', async (t) => {
-  for (const path of ['expired', 'resolved', 'failed', 'aborted']) {
+test('a day waiting for consent and a day of inference never expire a live approval', async (t) => {
+  const day = 86400000
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() })
+  const verdict = Promise.withResolvers()
+  const tasks = []
+  const h = fixture(t, {
+    onTask: (schema, signal, timeout) => tasks.push({ schema, signal, timeout }),
+    ask: () => verdict.promise,
+  })
+  const queue = h.db.queue('owner')
+  queue.take()
+  const { result } = await h.begin({
+    ...command,
+    params: { ...command.params, command: 'echo ' + 'x'.repeat(200) },
+  })
+  assert.doesNotMatch(h.previews[0].answer, /分钟|截止|超时/)
+  for (const state of ['pending', 'interpreting']) {
+    t.mock.timers.tick(day)
+    h.advance(day)
+    h.gate.poll()
+    assert.equal(h.db.list().at(-1).codex.approval, state)
+    if (state === 'pending') {
+      h.push('确认，可以')
+      await flush()
+    }
+  }
+  assert.deepEqual(tasks.map((x) => Object.keys(x.schema)[0]), ['summary', 'intent', 'route'])
+  for (const { signal, timeout } of tasks) {
+    assert.equal(signal.aborted, false)
+    assert.equal(timeout, null)
+  }
+  verdict.resolve({ intent: 'allow_once' })
+  assert.deepEqual(await result, { decision: 'accept' })
+  assert.equal(queue.take(), undefined)
+  assert.ok(h.db.list().at(-1).codex.timeline.every((e) => e.expires === null))
+  assert.throws(() => transition({ state: 'pending' }, 'expired'))
+})
+test('server cancellation, delivery failure and abort invalidate live RPCs', async (t) => {
+  for (const path of ['resolved', 'failed', 'aborted']) {
     const h = fixture(t, {
       send: () => {
         if (path === 'failed') throw Error('timeout')
@@ -211,7 +249,6 @@ test('expiry, server cancellation, delivery failure and abort invalidate live RP
     })
     h.db.queue('owner').take()
     const { result } = await h.begin()
-    if (path === 'expired') h.advance(300001)
     if (path === 'resolved') h.gate.resolved(1)
     if (path === 'aborted') h.ctrl.abort()
     h.push('可以')
@@ -440,14 +477,13 @@ test('no implicit grants on errors, invalid scopes, partial input or ambiguous r
     assert.equal((await result).decision, 'cancel')
   }
 })
-test('a model verdict that arrives after expiry, cancellation or a second message is invalid', async (t) => {
-  for (const change of ['expired', 'cancelled', 'newer']) {
+test('a model verdict that arrives after cancellation or a second message is invalid', async (t) => {
+  for (const change of ['cancelled', 'newer']) {
     const wait = Promise.withResolvers()
     const h = fixture(t, { ask: () => wait.promise })
     h.db.queue('owner').take()
     const { result } = await h.begin()
     h.push('你直接来就好')
-    if (change === 'expired') h.advance(300001)
     if (change === 'cancelled') h.gate.resolved(1)
     if (change === 'newer') h.push('等一下')
     wait.resolve({ intent: 'allow_once' })
@@ -490,7 +526,7 @@ test('an explanation cannot act as a second vote for consent', async (t) => {
 })
 
 const flush = () => new Promise((resolve) => setImmediate(resolve))
-test('a read-only aside leaves the same request live, renews the deadline and consumes only one approval', async (t) => {
+test('a read-only aside leaves the same request live, has no deadline and consumes only one approval', async (t) => {
   const pending = Promise.withResolvers()
   const h = fixture(t, {
     ask: async (_, input) => ({ intent: input.reply === '同意运行。' ? 'allow_once' : 'other' }),
@@ -520,9 +556,10 @@ test('a read-only aside leaves the same request live, renews the deadline and co
     timeline.map((e) => e.state),
     ['preparing', 'pending', 'interpreting', 'answering', 'pending'],
   )
-  assert.ok(timeline.at(-1).expires > start.expires + 300000)
-  assert.match(h.previews[1].answer, /report.pptx[\s\S]+新建测试文件[\s\S]+5 分钟/)
-  assert.doesNotMatch(h.previews[1].answer, /未获批准|取消/)
+  assert.equal(start.expires, null)
+  assert.equal(timeline.at(-1).expires, null)
+  assert.match(h.previews[1].answer, /report.pptx[\s\S]+新建测试文件[\s\S]+要继续吗/)
+  assert.doesNotMatch(h.previews[1].answer, /未获批准|取消|分钟|截止/)
   h.push('同意运行。')
   assert.equal((await result).decision, 'accept')
   assert.equal(h.previews.length, 2)
@@ -597,9 +634,8 @@ test('failed progress receipt does not lose the final answer or resend the opera
   assert.match(await h.gate.complete(1), /只限这一次[\s\S]*无法确认是否完成/)
   assert.equal(sends, 2)
 })
-test('timer, withdrawal and delivery failure have different explanations and terminal states', async (t) => {
+test('withdrawal and delivery failure have different explanations and terminal states', async (t) => {
   for (const [state, expected] of [
-    ['expired', /5 分钟/],
     ['withdrawn', /收回/],
     ['unavailable', /送达/],
   ]) {
@@ -611,10 +647,6 @@ test('timer, withdrawal and delivery failure have different explanations and ter
     h.db.queue('owner').take()
     const { result } = await h.begin()
     if (state === 'withdrawn') h.gate.resolved(command.id)
-    if (state === 'expired') {
-      h.advance(300001)
-      h.gate.poll()
-    }
     await result
     assert.equal(h.db.list().at(-1).codex.approval, state)
     assert.match(await h.gate.complete(1), expected)
@@ -680,16 +712,17 @@ test('when a condition changes the plan even a later clear yes cannot grant the 
   assert.equal(h.db.list().at(-1).codex.approval, 'revised')
   assert.equal(q.take().text, '好')
 })
-test('an expiring in-flight vote does not return to the ordinary work queue', async (t) => {
+test('a withdrawn in-flight vote does not return to the ordinary work queue', async (t) => {
   const wait = Promise.withResolvers()
   const h = fixture(t, { ask: () => wait.promise })
   const q = h.db.queue('owner')
   q.take()
   const { result } = await h.begin()
   h.push('同意')
-  h.advance(300001)
+  await flush()
+  h.gate.resolved(command.id)
   wait.resolve({ intent: 'allow_once' })
-  assert.equal((await result).decision, 'cancel')
+  assert.equal(await result, undefined)
   assert.equal(q.take(), undefined)
   assert.equal(h.db.list()[0].codex.delivery, 'consumed')
 })

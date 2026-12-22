@@ -232,3 +232,12 @@ test('a partial bootout failure recovers the old job before reporting rollback',
   await assert.rejects(run('upgrade'), { code: 'START_FAILED' })
   assert.deepEqual(service.job(), original)
 })
+
+test('a login item policy change upgrades even with identical service sources', async (t) => {
+  const { service, run, counts } = fixture(t)
+  await run()
+  service.item = (options) => JSON.stringify({ ...options, KeepAlive: true })
+  assert.equal((await run('upgrade')).action, 'upgraded')
+  assert.equal((await run('upgrade')).action, 'unchanged')
+  assert.equal(counts.start, 2)
+})
